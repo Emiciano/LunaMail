@@ -60,6 +60,7 @@
     queue: { pending: 0, failed: 0, inFlight: 0 }, databaseSizeBytes: 18_400_000, totalMails: 1284, totalAttachments: 212,
     keyringAvailable: true, integrity: { duplicateMessageIds: 0, orphanAttachments: 0, accountFolderMismatches: 0 }
   };
+  let removed = [];
   const handlers = {
     get_accounts: () => accounts,
     get_folders: () => folders,
@@ -97,6 +98,20 @@
     toggle_favorite: () => true,
     move_email: ({ id }) => { emails = emails.filter((email) => email.id !== id); },
     delete_email: ({ id }) => { emails = emails.filter((email) => email.id !== id); },
+    // Wie ein langsamer IMAP-Server: die Oberfläche darf darauf nicht warten.
+    delete_emails: ({ ids }) => new Promise((resolve) => setTimeout(() => {
+      const set = new Set(ids);
+      removed.push(...emails.filter((email) => set.has(email.id)));
+      emails = emails.filter((email) => !set.has(email.id));
+      resolve(ids.length);
+    }, 1500)),
+    move_emails: ({ ids, targetFolderId }) => new Promise((resolve) => setTimeout(() => {
+      const set = new Set(ids);
+      const back = removed.filter((email) => set.has(email.id) && email.folderId === targetFolderId);
+      removed = removed.filter((email) => !back.includes(email));
+      emails = [...emails.filter((email) => !set.has(email.id)), ...back];
+      resolve(ids.length);
+    }, 1200)),
     search_emails: () => emails.filter((email) => !snoozed(email)),
     get_email: ({ id }) => emails.find((email) => email.id === id),
     hydrate_email: ({ id }) => emails.find((email) => email.id === id),

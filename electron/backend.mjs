@@ -1,4 +1,5 @@
 import { assessSpam, baseDomain } from "./spamFilter.mjs";
+import { DEFAULT_APP_ICON, isAppIcon } from "./appicon.mjs";
 import { Notification, safeStorage } from "electron";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, scryptSync } from "node:crypto";
 import dns from "node:dns/promises";
@@ -31,7 +32,8 @@ const defaultSettings = {
   signature: "",
   signatureAuto: false,
   undoSendSeconds: 5,
-  spamProtection: true
+  spamProtection: true,
+  appIcon: DEFAULT_APP_ICON
 };
 
 
@@ -107,6 +109,7 @@ function sanitizeSettings(settings) {
   next.signature = typeof next.signature === "string" ? next.signature.slice(0, MAX_SIGNATURE_LENGTH) : "";
   next.signatureAuto = Boolean(next.signatureAuto);
   next.spamProtection = next.spamProtection !== false;
+  next.appIcon = isAppIcon(next.appIcon) ? next.appIcon : DEFAULT_APP_ICON;
   next.undoSendSeconds = UNDO_SEND_CHOICES.includes(Number(next.undoSendSeconds)) ? Number(next.undoSendSeconds) : defaultSettings.undoSendSeconds;
   return next;
 }
@@ -856,6 +859,61 @@ export class LunaBackend {
     await this.persist();
   }
 
+  /** Mehrere Mails in einem Rutsch verschieben: eine IMAP-Verbindung je Quellordner, ein Speichern. */
+  async move_emails({ ids, targetFolderId }) {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000) return 0;
+    const target = this.folder(targetFolderId);
+    if (target.serverAvailable === false) {
+      throw new Error(`Der Ordner "${target.name}" ist auf dem Mailserver nicht verfügbar.`);
+    }
+    const idSet = new Set(ids.map(Number));
+    const emails = this.state.emails.filter((item) => idSet.has(item.id) && item.folderId !== target.id);
+    if (emails.some((email) => email.accountId !== target.accountId)) {
+      throw new Error("Mails können nicht zwischen Konten verschoben werden.");
+    }
+    const groups = new Map();
+    for (const email of emails) {
+      if (!groups.has(email.folderId)) groups.set(email.folderId, []);
+      groups.get(email.folderId).push(email);
+    }
+    for (const [folderId, group] of groups) {
+      const withUid = group.filter((email) => email.uid);
+      if (withUid.length) {
+        const result = await this.withMailbox(target.accountId, folderId, (client) =>
+          client.messageMove(withUid.map((email) => email.uid), target.remoteName, { uid: true })
+        );
+        for (const email of withUid) email.uid = result?.uidMap?.get?.(email.uid) || undefined;
+      }
+      for (const email of group) {
+        email.folderId = target.id;
+        email.deletedAt = undefined;
+      }
+    }
+    if (emails.length) await this.persist();
+    return emails.length;
+  }
+
+  /** Mehrere Mails in den Papierkorb legen; liegen sie schon dort, endgültig löschen. */
+  async delete_emails({ ids }) {
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000) return 0;
+    const idSet = new Set(ids.map(Number));
+    const byAccount = new Map();
+    for (const email of this.state.emails) {
+      if (!idSet.has(email.id)) continue;
+      if (!byAccount.has(email.accountId)) byAccount.set(email.accountId, []);
+      byAccount.get(email.accountId).push(email);
+    }
+    let count = 0;
+    for (const [accountId, group] of byAccount) {
+      const trash = this.state.folders.find((folder) => folder.accountId === accountId && folder.role === "trash");
+      const toTrash = trash ? group.filter((email) => email.folderId !== trash.id) : [];
+      const permanent = trash ? group.filter((email) => email.folderId === trash.id) : group;
+      if (toTrash.length) count += await this.move_emails({ ids: toTrash.map((email) => email.id), targetFolderId: trash.id });
+      if (permanent.length) count += await this.delete_emails_permanently({ ids: permanent.map((email) => email.id) });
+    }
+    return count;
+  }
+
   async delete_email({ id }) {
     const email = this.state.emails.find((item) => item.id === Number(id));
     if (!email) return;
@@ -870,10 +928,17 @@ export class LunaBackend {
   async delete_emails_permanently({ ids }) {
     const set = new Set(ids.map(Number));
     const emails = this.state.emails.filter((item) => set.has(item.id));
+    // Eine Verbindung je Ordner statt einer je Mail.
+    const groups = new Map();
     for (const email of emails) {
       if (!email.uid) continue;
-      await this.withMailbox(email.accountId, email.folderId, (client) =>
-        client.messageDelete(email.uid, { uid: true })
+      const key = `${email.accountId}:${email.folderId}`;
+      if (!groups.has(key)) groups.set(key, { accountId: email.accountId, folderId: email.folderId, uids: [] });
+      groups.get(key).uids.push(email.uid);
+    }
+    for (const group of groups.values()) {
+      await this.withMailbox(group.accountId, group.folderId, (client) =>
+        client.messageDelete(group.uids, { uid: true })
       );
     }
     await this.removeCachedEmailFiles(emails);

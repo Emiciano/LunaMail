@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useMailStore } from "../stores/mailStore";
 import type { Account, Folder as MailFolder } from "../types";
 import { UpdateBanner } from "./UpdateBanner";
+import { appIconSrc } from "../lib/appIcons";
 
 const folderIcons: Record<MailFolder["role"], typeof Inbox> = {
   inbox: Inbox,
@@ -30,7 +31,7 @@ export function MailSidebar() {
   const {
     accounts, folders, selectedAccountId, selectedFolderId, selectedView, selectedSpecialAccountId,
     mailCounts, selectFolder, selectSpecialView, openUnifiedInbox, openHealth,
-    openSettings, openDashboard, openSnoozed, accountAppearance
+    openSettings, openDashboard, openSnoozed, accountAppearance, appIcon
   } = useMailStore(useShallow((state) => ({
     accounts: state.accounts,
     folders: state.folders,
@@ -46,7 +47,8 @@ export function MailSidebar() {
     openSettings: state.openSettings,
     openDashboard: state.openDashboard,
     openSnoozed: state.openSnoozed,
-    accountAppearance: state.settings.accountAppearance
+    accountAppearance: state.settings.accountAppearance,
+    appIcon: state.settings.appIcon
   })));
   const [expanded, setExpanded] = useState<ExpandedState>(readExpandedState);
 
@@ -79,7 +81,7 @@ export function MailSidebar() {
     <aside className="flex min-h-0 w-[260px] shrink-0 flex-col border-r border-line bg-sidebar lg:border-r-0 px-3 pb-4 pt-5 lg:w-[272px]">
       <div className="mb-6 flex items-center px-2">
         <button className="titlebar-no-drag flex items-center gap-2.5 text-left" onClick={openSettings} title="Einstellungen">
-          <img src="./icon.png" alt="" className="h-9 w-9 object-contain" />
+          <img src={appIconSrc(appIcon)} alt="" className="h-9 w-9 rounded-[9px] object-contain" />
           <span className="font-display text-[20px] font-extrabold">LunaMail</span>
         </button>
       </div>

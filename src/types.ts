@@ -167,6 +167,8 @@ export type Draft = {
   references?: string;
 };
 
+export type AppIconId = "brief-creme" | "brief-dunkel" | "mond-creme" | "mond-dunkel" | "klassisch";
+
 export type Settings = {
   theme: ThemeMode;
   accentColor: AccentColor;
@@ -186,6 +188,7 @@ export type Settings = {
   signatureAuto?: boolean;
   undoSendSeconds?: number;
   spamProtection?: boolean;
+  appIcon?: AppIconId;
   googleOAuthClientId?: string;
   defaultAccountId?: number;
 };
