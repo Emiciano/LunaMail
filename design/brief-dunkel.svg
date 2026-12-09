@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>LunaMail – Brief dunkel</title>
-  <rect width="512" height="512" rx="116" fill="#1E1E20"/>
-  <rect x="92" y="138" width="328" height="240" rx="40" fill="#568A99"/>
-  <polyline points="134,184 256,276 378,184" fill="none" stroke="#FF914D" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="134,240 256,332 378,240" fill="none" stroke="#E85E5E" stroke-width="34" stroke-linecap="round" stroke-linejoin="round"/>
-</svg>

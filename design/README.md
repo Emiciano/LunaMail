@@ -6,10 +6,9 @@ flache Formen, abgerundetes Quadrat.
 
 | Datei | Motiv |
 | --- | --- |
-| `brief-creme.svg` | Brief mit zwei Streifen-Winkeln, hell (**Standard**, auch Symbol der .exe) |
-| `brief-dunkel.svg` | Brief, dunkel |
-| `mond-creme.svg` | Mondsichel mit kleinem Brief („Luna“ + „Mail“), hell |
-| `mond-dunkel.svg` | Mondsichel, dunkel |
+| `streifen-creme.svg` | Umschlag aus drei Farbstreifen, Klappe ausgeschnitten, hell (**Standard**, auch Symbol der .exe) |
+| `streifen-dunkel.svg` | Streifen-Brief, dunkel |
+| `bogen-creme.svg` / `bogen-dunkel.svg` | Bogen-Brief: der AS-Cloud-Bogen steigt aus dem Umschlag |
 
 ![Vorschau](vorschau.png)
 
