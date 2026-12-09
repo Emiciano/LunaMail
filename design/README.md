@@ -1,7 +1,7 @@
 # LunaMail Logo
 
-Offener Umschlag mit Brief, im Stil von macOS-Symbolen (Verläufe, Licht, weiche Schatten),
-in den Farben von AS-Cloud und AS-Management: Creme, Dunkel, Petrol `#568A99`,
+Offener Umschlag mit Brief, flach wie die AS-Cloud- und AS-Management-Symbole (keine Verläufe oder Schatten),
+in deren Farben: Creme, Dunkel, Petrol `#568A99`,
 Orange `#FF914D`, Koralle `#E85E5E`. Die drei Farbstreifen auf dem Brief sind das AS-Merkmal.
 
 | Datei | Variante |
