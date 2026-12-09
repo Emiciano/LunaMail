@@ -12,6 +12,15 @@ let listenersReady = false;
 let islandTimer: number | undefined;
 let islandCounter = 0;
 const pendingSends = new Map<number, { timer: number; draft: Draft }>();
+/** Mails, die in der Oberfläche schon entfernt sind, deren Server-Auftrag aber noch läuft. */
+const pendingRemoval = new Set<number>();
+
+function withoutPending(emails: Email[]) {
+  return pendingRemoval.size ? emails.filter((email) => !pendingRemoval.has(email.id)) : emails;
+}
+
+/** Wie mailService.getEmails, blendet aber Mails aus, die gerade gelöscht oder verschoben werden. */
+const fetchEmails: typeof mailService.getEmails = (...args) => mailService.getEmails(...args).then(withoutPending);
 
 export type IslandKind = "info" | "success" | "error" | "sending";
 export type Island = {
@@ -250,10 +259,10 @@ async function refreshVisibleEmails(get: StoreGet, set: StoreSet) {
   const countScopeAccountId = resolveCountScopeAccountId(get());
   const [emails, folders, mailCounts] = await Promise.all([
     view === "folder"
-      ? mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+      ? fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
       : view === "dashboard" || view === "health"
         ? Promise.resolve(get().emails)
-        : mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
+        : fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
     mailService.getFolders(),
     mailService.getMailCounts(countScopeAccountId)
   ]);
@@ -393,12 +402,85 @@ function replyThreading(selected: Email) {
 }
 
 /** „Rückgängig“ für Löschen und Archivieren: Mails zurück in ihren ursprünglichen Ordner. */
-async function restoreEmails(get: StoreGet, set: StoreSet, originalFolders: Map<number, number>) {
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function byNewest(a: Email, b: Email) {
+  return b.receivedAt.localeCompare(a.receivedAt);
+}
+
+type Removal = {
+  ids: number[];
+  /** Server-Auftrag; läuft im Hintergrund, die Oberfläche wartet nicht darauf. */
+  run: () => Promise<unknown>;
+  failure: string;
+  success: (count: number) => Omit<Island, "id">;
+};
+
+/**
+ * Entfernt Mails sofort aus Liste und Leser (die Zeile gleitet heraus, die nächste Mail
+ * rückt nach) und schickt den Auftrag danach an den Server. Schlägt er fehl, kommen die
+ * Mails zurück. So fühlt sich Löschen und Archivieren sofort an, auch bei langsamem IMAP.
+ */
+function removeOptimistically(get: StoreGet, set: StoreSet, removal: Removal) {
+  const { ids } = removal;
+  const state = get();
+  const idSet = new Set(ids);
+  const opened = state.selectedEmail;
+  const readerWasOpen = Boolean(opened) && state.selectedEmailIds.length === 0;
+  const removed = state.emails.filter((email) => idSet.has(email.id));
+  if (opened && idSet.has(opened.id) && !removed.some((email) => email.id === opened.id)) removed.push(opened);
+  const nextEmail = readerWasOpen ? emailAfterRemoval(state.emails, ids) : undefined;
+
+  ids.forEach((id) => pendingRemoval.add(id));
+  // Zähler in der Seitenleiste gleich mitziehen, nicht erst nach dem Server.
+  const unreadByFolder = new Map<number, number>();
+  for (const email of removed) if (!email.isRead) unreadByFolder.set(email.folderId, (unreadByFolder.get(email.folderId) ?? 0) + 1);
+  const unreadRemoved = [...unreadByFolder.values()].reduce((sum, value) => sum + value, 0);
+  set({
+    folders: unreadRemoved ? state.folders.map((folder) => (unreadByFolder.has(folder.id) ? { ...folder, unreadCount: Math.max(0, folder.unreadCount - unreadByFolder.get(folder.id)!) } : folder)) : state.folders,
+    mailCounts: unreadRemoved && state.mailCounts ? { ...state.mailCounts, unread: Math.max(0, state.mailCounts.unread - unreadRemoved) } : state.mailCounts,
+    emails: state.emails.filter((email) => !idSet.has(email.id)),
+    selectedEmail: readerWasOpen && opened && !idSet.has(opened.id) ? opened : undefined,
+    selectedEmailIds: [],
+    syncError: undefined
+  });
+  if (nextEmail) void get().selectEmail(nextEmail);
+
+  const job = removal.run().finally(() => ids.forEach((id) => pendingRemoval.delete(id)));
+  get().showIsland(removal.success(ids.length));
+  job.then(
+    () => scheduleBackgroundRefresh(get, set),
+    (error) => {
+      // Zurück in die Liste, wenn der Server nicht mitgespielt hat.
+      set((current) => {
+        const present = new Set(current.emails.map((email) => email.id));
+        return { emails: [...current.emails, ...removed.filter((email) => !present.has(email.id))].sort(byNewest) };
+      });
+      get().showIsland({ kind: "error", message: `${removal.failure}: ${errorText(error)}` });
+      scheduleBackgroundRefresh(get, set);
+    }
+  );
+  return { job, removed };
+}
+
+/** „Rückgängig“: Mails sofort zurück in die Liste, dann (nach dem Löschauftrag) auf dem Server zurückschieben. */
+async function restoreEmails(get: StoreGet, set: StoreSet, originalFolders: Map<number, number>, removed: Email[], job: Promise<unknown>) {
+  set((current) => {
+    const present = new Set(current.emails.map((email) => email.id));
+    return { emails: [...current.emails, ...removed.filter((email) => !present.has(email.id))].sort(byNewest) };
+  });
+  const ids = [...originalFolders.keys()];
+  ids.forEach((id) => pendingRemoval.delete(id));
   try {
-    await Promise.all([...originalFolders].map(([id, folderId]) => mailService.moveEmail(id, folderId)));
+    await job.catch(() => undefined);
+    const byFolder = new Map<number, number[]>();
+    for (const [id, folderId] of originalFolders) byFolder.set(folderId, [...(byFolder.get(folderId) ?? []), id]);
+    await Promise.all([...byFolder].map(([folderId, folderIds]) => mailService.moveEmails(folderIds, folderId)));
     get().showIsland({ kind: "success", message: originalFolders.size === 1 ? "Wiederhergestellt" : `${originalFolders.size} Nachrichten wiederhergestellt` });
   } catch (error) {
-    get().showIsland({ kind: "error", message: `Wiederherstellen fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}` });
+    get().showIsland({ kind: "error", message: `Wiederherstellen fehlgeschlagen: ${errorText(error)}` });
   }
   await refreshVisibleEmails(get, set);
 }
@@ -471,7 +553,7 @@ export const useMailStore = create<MailState>((set, get) => ({
       const selectedFolderId = accountFolders.find((folder) => folder.role === "inbox")?.id ?? accountFolders[0]?.id;
       set({ startupStatus: "Mails und Entwürfe laden..." });
       const [emails, drafts, mailCounts] = await Promise.all([
-        selectedFolderId ? mailService.getEmails(selectedFolderId) : Promise.resolve([]),
+        selectedFolderId ? fetchEmails(selectedFolderId) : Promise.resolve([]),
         mailService.getDrafts(selectedAccountId),
         mailService.getMailCounts(selectedAccountId)
       ]);
@@ -545,7 +627,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedAccountId: accountId, selectedFolderId, selectedView: "folder", selectedSpecialAccountId: undefined, selectedCategoryId: undefined, selectedEmail: undefined, selectedEmailIds: [], searchFilters: {}, loading: true });
     try {
       const [emails, mailCounts] = await Promise.all([
-        selectedFolderId ? mailService.getEmails(selectedFolderId, get().query, undefined, accountId, get().searchFilters) : Promise.resolve([]),
+        selectedFolderId ? fetchEmails(selectedFolderId, get().query, undefined, accountId, get().searchFilters) : Promise.resolve([]),
         mailService.getMailCounts(accountId)
       ]);
       set({ emails, mailCounts, mailCountsAccountId: accountId });
@@ -560,7 +642,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedAccountId: folder?.accountId ?? get().selectedAccountId, selectedFolderId: folderId, selectedView: "folder", selectedSpecialAccountId: undefined, selectedCategoryId: undefined, selectedEmail: undefined, selectedEmailIds: [], searchFilters: {}, loading: true });
     try {
       const [emails, mailCounts] = await Promise.all([
-        mailService.getEmails(folderId, get().query, undefined, folder?.accountId, get().searchFilters),
+        fetchEmails(folderId, get().query, undefined, folder?.accountId, get().searchFilters),
         mailService.getMailCounts(folder?.accountId ?? get().selectedAccountId)
       ]);
       set({ emails, mailCounts, mailCountsAccountId: folder?.accountId ?? get().selectedAccountId });
@@ -574,7 +656,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedView: view, selectedAccountId: accountId, selectedSpecialAccountId: accountId, selectedFolderId: undefined, selectedCategoryId: undefined, selectedEmail: undefined, selectedEmailIds: [], searchFilters: {}, loading: true });
     try {
       const [emails, mailCounts] = await Promise.all([
-        mailService.getEmails(undefined, get().query, view, accountId, get().searchFilters),
+        fetchEmails(undefined, get().query, view, accountId, get().searchFilters),
         mailService.getMailCounts(accountId)
       ]);
       set({ emails, mailCounts, mailCountsAccountId: accountId });
@@ -588,7 +670,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedView: "unifiedInbox", selectedSpecialAccountId: accountId, selectedFolderId: undefined, selectedCategoryId: undefined, selectedEmail: undefined, selectedEmailIds: [], loading: true });
     try {
       const [emails, mailCounts] = await Promise.all([
-        mailService.getEmails(undefined, get().query, "unified_inbox", accountId, get().searchFilters),
+        fetchEmails(undefined, get().query, "unified_inbox", accountId, get().searchFilters),
         mailService.getMailCounts(accountId)
       ]);
       set({ emails, mailCounts, mailCountsAccountId: accountId });
@@ -616,7 +698,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedCategoryId: categoryId, selectedView: "unifiedInbox", selectedFolderId: undefined, selectedEmail: undefined, selectedEmailIds: [], loading: true });
     try {
       const filters = { ...get().searchFilters, categoryId };
-      const emails = await mailService.getEmails(undefined, get().query, "unified_inbox", get().selectedSpecialAccountId, filters);
+      const emails = await fetchEmails(undefined, get().query, "unified_inbox", get().selectedSpecialAccountId, filters);
       set({ searchFilters: filters, emails });
     } finally {
       set({ loading: false });
@@ -773,8 +855,8 @@ export const useMailStore = create<MailState>((set, get) => ({
       const countScopeAccountId = resolveCountScopeAccountId(get());
       const [emails, folders, mailCounts] = await Promise.all([
         view === "folder"
-          ? mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
-          : mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
+          ? fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+          : fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
         mailService.getFolders(),
         mailService.getMailCounts(countScopeAccountId)
       ]);
@@ -799,8 +881,8 @@ export const useMailStore = create<MailState>((set, get) => ({
       const parsed = parseSearchQuery(query);
       const mergedFilters = { ...get().searchFilters, ...parsed.filters };
       const emails = view === "folder"
-        ? await mailService.getEmails(get().selectedFolderId, parsed.freeText, undefined, get().selectedAccountId, mergedFilters)
-        : await mailService.getEmails(undefined, parsed.freeText, resolveBackendView(view), specialAccountId, mergedFilters);
+        ? await fetchEmails(get().selectedFolderId, parsed.freeText, undefined, get().selectedAccountId, mergedFilters)
+        : await fetchEmails(undefined, parsed.freeText, resolveBackendView(view), specialAccountId, mergedFilters);
       set({ emails });
     } finally {
       set({ loading: false });
@@ -814,8 +896,8 @@ export const useMailStore = create<MailState>((set, get) => ({
       const parsed = parseSearchQuery(get().query);
       const mergedFilters = { ...filters, ...parsed.filters };
       const emails = view === "folder"
-        ? await mailService.getEmails(get().selectedFolderId, parsed.freeText, undefined, get().selectedAccountId, mergedFilters)
-        : await mailService.getEmails(undefined, parsed.freeText, resolveBackendView(view), specialAccountId, mergedFilters);
+        ? await fetchEmails(get().selectedFolderId, parsed.freeText, undefined, get().selectedAccountId, mergedFilters)
+        : await fetchEmails(undefined, parsed.freeText, resolveBackendView(view), specialAccountId, mergedFilters);
       set({ emails });
     } finally {
       set({ loading: false });
@@ -908,38 +990,19 @@ export const useMailStore = create<MailState>((set, get) => ({
     const selectedIds = selectionOrOpen(get);
     if (!selectedIds.length) return;
     const selectedFolder = get().folders.find((folder) => folder.id === get().selectedFolderId);
-    const emailsBeforeDelete = get().emails;
-    const selectedEmailBeforeDelete = get().selectedEmail;
-    const readerWasOpen = Boolean(selectedEmailBeforeDelete) && get().selectedEmailIds.length === 0;
-    const nextEmail = readerWasOpen ? emailAfterRemoval(emailsBeforeDelete, selectedIds) : undefined;
-    const originalFolders = new Map(emailsBeforeDelete.filter((email) => selectedIds.includes(email.id)).map((email) => [email.id, email.folderId]));
-    if (selectedEmailBeforeDelete) originalFolders.set(selectedEmailBeforeDelete.id, selectedEmailBeforeDelete.folderId);
-    const selectedIdSet = new Set(selectedIds);
     const permanent = get().selectedView === "folder" && selectedFolder?.role === "trash";
-    try {
-      set({
-        emails: emailsBeforeDelete.filter((email) => !selectedIdSet.has(email.id)),
-        selectedEmail: undefined,
-        selectedEmailIds: [],
-        syncError: undefined
-      });
-      if (permanent) await mailService.deleteEmailsPermanently(selectedIds);
-      else await Promise.all(selectedIds.map((id) => mailService.deleteEmail(id)));
-    } catch (error) {
-      set({
-        emails: emailsBeforeDelete,
-        selectedEmail: selectedEmailBeforeDelete,
-        selectedEmailIds: readerWasOpen ? [] : selectedIds
-      });
-      get().showIsland({ kind: "error", message: `Löschen fehlgeschlagen: ${String(error)}` });
-      return;
-    }
-    if (nextEmail) void get().selectEmail(nextEmail);
+    const known = new Map([...get().emails, ...(get().selectedEmail ? [get().selectedEmail!] : [])].map((email) => [email.id, email.folderId]));
+    const originalFolders = new Map(selectedIds.flatMap((id) => (known.has(id) ? [[id, known.get(id)!] as const] : [])));
     const label = selectedIds.length === 1 ? "Nachricht" : `${selectedIds.length} Nachrichten`;
-    get().showIsland(permanent
-      ? { kind: "success", message: `${label} endgültig gelöscht` }
-      : { kind: "success", message: `${label} in den Papierkorb gelegt`, actionLabel: "Rückgängig", action: () => void restoreEmails(get, set, originalFolders) });
-    await refreshVisibleEmails(get, set);
+    const { job, removed } = removeOptimistically(get, set, {
+      ids: selectedIds,
+      run: () => (permanent ? mailService.deleteEmailsPermanently(selectedIds) : mailService.deleteEmails(selectedIds)),
+      failure: "Löschen fehlgeschlagen",
+      success: () => permanent
+        ? { kind: "success", message: `${label} endgültig gelöscht` }
+        : { kind: "success", message: `${label} in den Papierkorb gelegt`, actionLabel: "Rückgängig", action: () => void restoreEmails(get, set, originalFolders, removed, job) }
+    });
+    void job.catch(() => undefined);
   },
   async markReadSelected() {
     const selectedIds = selectionOrOpen(get);
@@ -958,9 +1021,7 @@ export const useMailStore = create<MailState>((set, get) => ({
   async archiveSelected() {
     const selectedIds = selectionOrOpen(get);
     if (!selectedIds.length) return;
-
-    const emailsBeforeArchive = get().emails;
-    const emailsById = new Map(emailsBeforeArchive.map((email) => [email.id, email]));
+    const emailsById = new Map(get().emails.map((email) => [email.id, email]));
     const opened = get().selectedEmail;
     if (opened) emailsById.set(opened.id, opened);
     const archiveByAccount = new Map(
@@ -968,37 +1029,33 @@ export const useMailStore = create<MailState>((set, get) => ({
         .filter((folder) => folder.role === "archive")
         .map((folder) => [folder.accountId, folder.id])
     );
-    const readerWasOpen = Boolean(opened) && get().selectedEmailIds.length === 0;
-    const nextEmail = readerWasOpen ? emailAfterRemoval(emailsBeforeArchive, selectedIds) : undefined;
     const originalFolders = new Map(selectedIds.flatMap((id) => {
       const email = emailsById.get(id);
       return email ? [[id, email.folderId] as const] : [];
     }));
-    const selectedIdSet = new Set(selectedIds);
-    set({ emails: emailsBeforeArchive.filter((email) => !selectedIdSet.has(email.id)), selectedEmail: undefined, selectedEmailIds: [] });
-    try {
-      await Promise.all(selectedIds.map(async (id) => {
-        const email = emailsById.get(id);
-        if (!email) return;
-        const archiveFolderId = archiveByAccount.get(email.accountId);
-        if (!archiveFolderId) {
-          throw new Error("Kein Archiv-Ordner gefunden.");
-        }
-        await mailService.moveEmail(id, archiveFolderId);
-      }));
-    } catch (error) {
-      set({ emails: emailsBeforeArchive, selectedEmail: opened });
-      get().showIsland({ kind: "error", message: `Archivieren fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}` });
-      return;
+    const targets = new Map<number, number[]>();
+    for (const id of selectedIds) {
+      const email = emailsById.get(id);
+      const archiveFolderId = email ? archiveByAccount.get(email.accountId) : undefined;
+      if (!email) continue;
+      if (!archiveFolderId) {
+        get().showIsland({ kind: "error", message: "Archivieren fehlgeschlagen: Kein Archiv-Ordner gefunden." });
+        return;
+      }
+      targets.set(archiveFolderId, [...(targets.get(archiveFolderId) ?? []), id]);
     }
-    if (nextEmail) void get().selectEmail(nextEmail);
-    get().showIsland({
-      kind: "success",
-      message: selectedIds.length === 1 ? "Archiviert" : `${selectedIds.length} Nachrichten archiviert`,
-      actionLabel: "Rückgängig",
-      action: () => void restoreEmails(get, set, originalFolders)
+    const { job, removed } = removeOptimistically(get, set, {
+      ids: selectedIds,
+      run: () => Promise.all([...targets].map(([folderId, ids]) => mailService.moveEmails(ids, folderId))),
+      failure: "Archivieren fehlgeschlagen",
+      success: (count) => ({
+        kind: "success",
+        message: count === 1 ? "Archiviert" : `${count} Nachrichten archiviert`,
+        actionLabel: "Rückgängig",
+        action: () => void restoreEmails(get, set, originalFolders, removed, job)
+      })
     });
-    await refreshVisibleEmails(get, set);
+    void job.catch(() => undefined);
   },
   async snoozeSelected(until, ids) {
     const selectedIds = ids ?? selectionOrOpen(get);
@@ -1037,7 +1094,7 @@ export const useMailStore = create<MailState>((set, get) => ({
     set({ selectedView: "snoozed", selectedAccountId: undefined, selectedSpecialAccountId: undefined, selectedFolderId: undefined, selectedCategoryId: undefined, selectedEmail: undefined, selectedEmailIds: [], searchFilters: {}, loading: true });
     try {
       const [emails, mailCounts] = await Promise.all([
-        mailService.getEmails(undefined, get().query, "snoozed"),
+        fetchEmails(undefined, get().query, "snoozed"),
         mailService.getMailCounts(undefined)
       ]);
       set({ emails, mailCounts, mailCountsAccountId: undefined });
@@ -1150,8 +1207,8 @@ export const useMailStore = create<MailState>((set, get) => ({
     const countScopeAccountId = resolveCountScopeAccountId(get());
     const [emails, folders, mailCounts] = await Promise.all([
       view === "folder"
-        ? mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
-        : mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
+        ? fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+        : fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters),
       mailService.getFolders(),
       mailService.getMailCounts(countScopeAccountId)
     ]);
@@ -1174,8 +1231,8 @@ export const useMailStore = create<MailState>((set, get) => ({
     const [mailCounts, emails] = await Promise.all([
       mailService.getMailCounts(countScopeAccountId),
       view === "folder"
-        ? mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
-        : mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters)
+        ? fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+        : fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters)
     ]);
     set({ mailCounts, emails, selectedEmailIds: [], mailCountsAccountId: countScopeAccountId });
   },
@@ -1196,8 +1253,8 @@ export const useMailStore = create<MailState>((set, get) => ({
     const [mailCounts, emails] = await Promise.all([
       mailService.getMailCounts(countScopeAccountId),
       view === "folder"
-        ? mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
-        : mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters)
+        ? fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+        : fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters)
     ]);
     set({ mailCounts, emails, selectedEmailIds: [], mailCountsAccountId: countScopeAccountId });
   },
@@ -1342,8 +1399,8 @@ export const useMailStore = create<MailState>((set, get) => ({
     const view = get().selectedView;
     const specialAccountId = get().selectedSpecialAccountId;
     const emails = view === "folder"
-      ? await mailService.getEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
-      : await mailService.getEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters);
+      ? await fetchEmails(get().selectedFolderId, get().query, undefined, get().selectedAccountId, get().searchFilters)
+      : await fetchEmails(undefined, get().query, resolveBackendView(view), specialAccountId, get().searchFilters);
     const selectedEmail = get().selectedEmail?.id === emailId
       ? await mailService.getEmail(emailId)
       : get().selectedEmail;

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>LunaMail – Brief dunkel</title>
+  <rect width="1024" height="1024" rx="232" fill="#1E1E20"/>
+  <!-- Rückseite mit offener Klappe -->
+  <path d="M196 500 L512 262 L828 500 L828 744 Q828 804 768 804 L256 804 Q196 804 196 744 Z" fill="#3F6B78" stroke="#3F6B78" stroke-width="36" stroke-linejoin="round"/>
+  <!-- Brief mit den drei AS-Streifen -->
+  <rect x="276" y="236" width="472" height="470" rx="30" fill="#FFF8EA"/>
+  <rect x="332" y="292" width="236" height="46" rx="23" fill="#568A99"/>
+  <rect x="332" y="364" width="360" height="40" rx="20" fill="#FF914D"/>
+  <rect x="332" y="430" width="296" height="40" rx="20" fill="#E85E5E"/>
+  <!-- Vorderseite -->
+  <path d="M196 512 L512 704 L828 512 L828 744 Q828 804 768 804 L256 804 Q196 804 196 744 Z" fill="#568A99" stroke="#568A99" stroke-width="36" stroke-linejoin="round"/>
+</svg>

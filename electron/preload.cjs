@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   },
   senderLogo: (address) => ipcRenderer.invoke("lunamail:sender-logo", address),
   getVersion: () => ipcRenderer.invoke("lunamail:app-version"),
+  setAppIcon: (id) => ipcRenderer.invoke("lunamail:app-icon", id),
   getReleaseHistory: () => ipcRenderer.invoke("lunamail:release-history"),
   openDialog: (options) => ipcRenderer.invoke("lunamail:open-dialog", options),
   saveDialog: (options) => ipcRenderer.invoke("lunamail:save-dialog", options),

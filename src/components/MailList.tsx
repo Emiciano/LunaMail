@@ -1,5 +1,5 @@
 import { AlarmClock, AlertCircle, Archive, CheckCheck, Inbox, MailOpen, Paperclip, RefreshCw, Search, Star, Tag as TagIcon, Trash2, X } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "../lib/cn";
@@ -361,6 +361,12 @@ const MailRow = memo(function MailRow({
   const counterpart = showsRecipient && email.recipients ? email.recipients.split(",")[0] : email.sender;
   const sender = senderName(counterpart) || accountLabel || "Unbekannter Absender";
   const unread = !email.isRead;
+  // Höhe merken, damit die Zeile beim Entfernen genau aus ihrer echten Höhe zusammenklappt.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const heightRef = useRef(0);
+  useLayoutEffect(() => {
+    if (!leaving && rowRef.current) heightRef.current = rowRef.current.offsetHeight;
+  });
 
   function openFromKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -378,7 +384,8 @@ const MailRow = memo(function MailRow({
         leaving ? "mail-row-leave" : "mail-row-enter",
         active ? "bg-surface after:opacity-0" : selected ? "bg-ink/[0.05] after:opacity-0" : "hover:bg-ink/[0.03] hover:after:opacity-0"
       )}
-      style={{ "--i": enterIndex } as CSSProperties}
+      ref={rowRef}
+      style={{ "--i": enterIndex, ...(leaving && heightRef.current ? { "--leave-h": `${heightRef.current}px` } : {}) } as CSSProperties}
       aria-hidden={leaving || undefined}
       onClick={() => void onSelect(email)}
       onKeyDown={openFromKeyboard}

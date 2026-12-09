@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, Tray } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LunaBackend } from "./backend.mjs";
 import { SenderLogos } from "./sender-logos.mjs";
 import { AppUpdater } from "./updater.mjs";
+import { applyAppIcon, appIconImage, isAppIcon, updateShortcutIcons } from "./appicon.mjs";
 
 app.commandLine.appendSwitch("js-flags", "--max-old-space-size=128");
 app.commandLine.appendSwitch("disable-features", "HardwareMediaKeyHandling");
@@ -34,7 +35,7 @@ function createWindow() {
     frame: false,
     backgroundColor: "#0f1216",
     show: false,
-    icon: path.join(root, "src-tauri", "icons", "icon.ico"),
+    icon: appIconImage(backend?.settings.appIcon),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
@@ -86,8 +87,7 @@ function createWindow() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(root, "src-tauri", "icons", "icon.ico"));
-  tray = new Tray(icon);
+  tray = new Tray(appIconImage(backend?.settings.appIcon));
   tray.setToolTip("LunaMail");
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "LunaMail öffnen", click: showWindow },
@@ -157,6 +157,14 @@ function registerIpc() {
     throw new Error("Unbekannte Update-Aktion.");
   });
   ipcMain.handle("lunamail:app-version", () => app.getVersion());
+  ipcMain.handle("lunamail:app-icon", async (_event, id) => {
+    if (!isAppIcon(id)) throw new Error("Unbekanntes App-Symbol.");
+    // Gespeichert wird über save_settings; hier nur sofort anzeigen.
+    applyAppIcon(id, mainWindow, tray);
+    // Verknüpfungen im Hintergrund umstellen; die Taskleiste braucht dafür ein paar Sekunden.
+    void updateShortcutIcons(id, { userData: app.getPath("userData"), desktop: app.getPath("desktop") }).catch(() => undefined);
+    return id;
+  });
   ipcMain.handle("lunamail:open-dialog", async (_event, options = {}) => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: options.title,
@@ -218,6 +226,7 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   createTray();
+  void updateShortcutIcons(backend.settings.appIcon, { userData: app.getPath("userData"), desktop: app.getPath("desktop") }).catch(() => undefined);
   updater.start();
 });
 

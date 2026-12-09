@@ -29,6 +29,7 @@ type ElectronBridge = {
     install(): Promise<boolean>;
   };
   getVersion(): Promise<string>;
+  setAppIcon?(id: string): Promise<string>;
   getReleaseHistory(): Promise<AppRelease[]>;
   openDialog(options: Record<string, unknown>): Promise<string | string[] | null>;
   saveDialog(options: Record<string, unknown>): Promise<string | null>;

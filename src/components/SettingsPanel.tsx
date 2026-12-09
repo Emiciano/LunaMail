@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 import { desktopDialog, isDesktop, openExternalLink, type AppRelease } from "../services/desktop";
 import { mailService } from "../services/mailService";
 import { useMailStore } from "../stores/mailStore";
-import type { AccentColor, Contact, DiagnoseAccountResult, DiagnoseInboxResult, MailRule, ServerMessageSummary, Settings, Tag, ThemeMode } from "../types";
+import { APP_ICONS, DEFAULT_APP_ICON, appIconSrc } from "../lib/appIcons";
+import type { AppIconId, AccentColor, Contact, DiagnoseAccountResult, DiagnoseInboxResult, MailRule, ServerMessageSummary, Settings, Tag, ThemeMode } from "../types";
 import packageJson from "../../package.json";
 import { useShallow } from "zustand/react/shallow";
 import { useAppUpdate } from "../hooks/useAppUpdate";
@@ -708,6 +709,15 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
               {tab === "general" ? (
                 <>
                   <Group title="Darstellung">
+                    <Row label="App-Symbol" description="Für Taskleiste, Startmenü, Infobereich und Seitenleiste. Die Taskleiste kann ein paar Sekunden brauchen.">
+                      <AppIconPicker
+                        value={draft.appIcon ?? DEFAULT_APP_ICON}
+                        onChange={(appIcon) => {
+                          applySettings({ ...draft, appIcon });
+                          void window.electronAPI?.setAppIcon?.(appIcon).catch(() => undefined);
+                        }}
+                      />
+                    </Row>
                     <Row label="Schriftgröße" description="Gilt für Liste, Lesebereich und Seitenleiste.">
                       <div className="flex items-center gap-3">
                         <input
@@ -1224,6 +1234,28 @@ const ruleActionLabels: Record<string, string> = { tag: "Tag", favorite: "Favori
 const inputClass = "h-11 w-full rounded-[12px] border border-line bg-canvas px-3.5 text-[15px] text-ink outline-none transition-shadow placeholder:text-label-3 focus:ring-2 focus:ring-ink/15";
 
 /** Gruppierte Karte wie in den iOS-Einstellungen: Titel darüber, Zeilen mit Trennlinien, Hinweis darunter. */
+function AppIconPicker({ value, onChange }: { value: AppIconId; onChange: (id: AppIconId) => void }) {
+  return (
+    <div role="radiogroup" aria-label="App-Symbol" className="app-icon-picker">
+      {APP_ICONS.map((icon) => (
+        <button
+          key={icon.id}
+          type="button"
+          role="radio"
+          aria-checked={icon.id === value}
+          aria-label={icon.label}
+          title={icon.label}
+          data-selected={icon.id === value}
+          className="pressable"
+          onClick={() => icon.id !== value && onChange(icon.id)}
+        >
+          <img src={appIconSrc(icon.id)} alt="" aria-hidden="true" draggable={false} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Group({ title, action, footer, padded = false, children }: { title: string; action?: ReactNode; footer?: string; padded?: boolean; children: ReactNode }) {
   return (
     <section>
