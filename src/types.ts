@@ -167,7 +167,7 @@ export type Draft = {
   references?: string;
 };
 
-export type AppIconId = "streifen-creme" | "streifen-dunkel" | "bogen-creme" | "bogen-dunkel" | "klassisch";
+export type AppIconId = "brief-creme" | "brief-dunkel" | "brief-petrol" | "klassisch";
 
 export type Settings = {
   theme: ThemeMode;

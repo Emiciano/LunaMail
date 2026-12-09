@@ -1,22 +1,22 @@
 # LunaMail Logo
 
-Neues App-Symbol in der Richtung von AS-Cloud und AS-Management: gleiche Farben
-(Creme `#F7E2B4`, Dunkel `#1E1E20`, Petrol `#568A99`, Orange `#FF914D`, Koralle `#E85E5E`),
-flache Formen, abgerundetes Quadrat.
+Offener Umschlag mit Brief, im Stil von macOS-Symbolen (Verläufe, Licht, weiche Schatten),
+in den Farben von AS-Cloud und AS-Management: Creme, Dunkel, Petrol `#568A99`,
+Orange `#FF914D`, Koralle `#E85E5E`. Die drei Farbstreifen auf dem Brief sind das AS-Merkmal.
 
-| Datei | Motiv |
+| Datei | Variante |
 | --- | --- |
-| `streifen-creme.svg` | Umschlag aus drei Farbstreifen, Klappe ausgeschnitten, hell (**Standard**, auch Symbol der .exe) |
-| `streifen-dunkel.svg` | Streifen-Brief, dunkel |
-| `bogen-creme.svg` / `bogen-dunkel.svg` | Bogen-Brief: der AS-Cloud-Bogen steigt aus dem Umschlag |
+| `brief-creme.svg` | hell (**Standard**, auch Symbol der .exe) |
+| `brief-dunkel.svg` | dunkel |
+| `brief-petrol.svg` | Petrol mit cremefarbenem Umschlag |
 
 ![Vorschau](vorschau.png)
 
-In der App wählbar unter **Einstellungen → Allgemein → App-Symbol** (dazu noch „Klassisch blau“,
-das bisherige Symbol). Die Auswahl gilt für Fenster, Taskleiste, Infobereich, Startmenü,
+In der App wählbar unter **Einstellungen → Allgemein → App-Symbol** (dazu „Klassisch blau“,
+das bisherige Symbol). Gilt für Fenster, Taskleiste, Infobereich, Startmenü,
 Desktop-Verknüpfung und Seitenleiste.
 
-- `png/` – 512-px-Exporte
+- `png/` – Exporte in 1024 und 512 px
 - `generate-icons.py` – erzeugt die SVGs neu (`python3 design/generate-icons.py design`)
-- App-Dateien: `electron/appicons/*.ico|png` (Fenster, Infobereich, Verknüpfungen),
-  `public/appicons/*.png` (Auswahl und Seitenleiste), `src-tauri/icons/icon.ico` (Installer/.exe)
+- App-Dateien: `electron/appicons/*.ico|png` (Fenster, Infobereich, Verknüpfungen; .ico mit 16–256 px
+  einzeln gerendert), `public/appicons/*.png` (Auswahl und Seitenleiste), `src-tauri/icons/icon.ico` (Installer/.exe)

@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <title>LunaMail – Bogen-Brief dunkel</title>
-  <rect width="512" height="512" rx="116" fill="#1E1E20"/>
-  <path d="M136 300 A120 120 0 0 1 376 300" fill="none" stroke="#FF914D" stroke-width="44" stroke-linecap="round"/>
-  <path d="M196 300 A60 60 0 0 1 316 300" fill="none" stroke="#E85E5E" stroke-width="44" stroke-linecap="round"/>
-  <path d="M88 236 L256 344 L424 236 L424 352 Q424 400 376 400 L136 400 Q88 400 88 352 Z" fill="#568A99" stroke="#568A99" stroke-width="8" stroke-linejoin="round"/>
-</svg>

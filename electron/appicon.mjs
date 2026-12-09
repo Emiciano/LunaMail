@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const iconDir = path.join(here, "appicons");
 
-/** „streifen-creme“ ist auch das Symbol der .exe. */
-export const DEFAULT_APP_ICON = "streifen-creme";
-export const APP_ICON_IDS = ["streifen-creme", "streifen-dunkel", "bogen-creme", "bogen-dunkel", "klassisch"];
+/** „brief-creme“ ist auch das Symbol der .exe. */
+export const DEFAULT_APP_ICON = "brief-creme";
+export const APP_ICON_IDS = ["brief-creme", "brief-dunkel", "brief-petrol", "klassisch"];
 
 export function isAppIcon(id) {
   return typeof id === "string" && APP_ICON_IDS.includes(id);
