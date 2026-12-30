@@ -1,8 +1,10 @@
-import { AlarmClock, AlertCircle, Archive, CheckCheck, Inbox, MailOpen, Paperclip, RefreshCw, Search, Star, Tag as TagIcon, Trash2, X } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AlarmClock, AlertCircle, Archive, CheckCheck, Inbox, MailOpen, Paperclip, RefreshCw, Search, SquarePen, Star, Tag as TagIcon, Trash2, X } from "lucide-react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { accountColor } from "../lib/accountColors";
 import { cn } from "../lib/cn";
+import { cleanPreview } from "../lib/preview";
 import { useMailStore } from "../stores/mailStore";
 import type { Email } from "../types";
 import { folderLabel } from "./MailSidebar";
@@ -18,7 +20,7 @@ export function MailList() {
     search, selectCategory, selectEmail, toggleEmailSelection, setEmailSelection,
     deleteSelected, markReadSelected, archiveSelected, toggleFavoriteSelected, toggleImportantSelected,
     quickAction, sync, loading, hasSynced, syncError, settings, tags, searchFilters, setSearchFilters, setSelectedEmailTags,
-    snoozeSelected, unsnoozeEmail
+    snoozeSelected, unsnoozeEmail, openComposer
   } = useMailStore(useShallow((state) => ({
     accounts: state.accounts,
     folders: state.folders,
@@ -51,20 +53,29 @@ export function MailList() {
     setSearchFilters: state.setSearchFilters,
     setSelectedEmailTags: state.setSelectedEmailTags,
     snoozeSelected: state.snoozeSelected,
-    unsnoozeEmail: state.unsnoozeEmail
+    unsnoozeEmail: state.unsnoozeEmail,
+    openComposer: state.openComposer
   })));
   const snoozedView = selectedView === "snoozed";
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchDraft, setSearchDraft] = useState(query);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const selectedIdSet = useMemo(() => new Set(selectedEmailIds), [selectedEmailIds]);
-  const leavingKey = [query, selectedCategoryId, JSON.stringify(searchFilters)].join("|");
-  const { rows: listRows, leavingIds } = useLeavingRows(emails, leavingKey);
+  const filterCounts = useMemo(() => ({
+    all: emails.length,
+    unread: emails.filter((email) => !email.isRead).length,
+    attachments: emails.filter((email) => email.hasAttachments).length,
+    favorites: emails.filter((email) => email.isFavorite).length
+  }), [emails]);
+  const filteredEmails = useMemo(() => emails.filter((email) => matchesQuickFilter(email, quickFilter)), [emails, quickFilter]);
+  const leavingKey = [query, selectedCategoryId, quickFilter, JSON.stringify(searchFilters)].join("|");
+  const { rows: listRows, leavingIds } = useLeavingRows(filteredEmails, leavingKey);
   const visibleEmails = useMemo(() => listRows.slice(0, visibleCount + leavingIds.size), [listRows, visibleCount, leavingIds]);
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
   const selectedCount = selectedEmailIds.length;
-  const allSelected = emails.length > 0 && emails.every((email) => selectedIdSet.has(email.id));
+  const allSelected = filteredEmails.length > 0 && filteredEmails.every((email) => selectedIdSet.has(email.id));
   const permanentlyDeletes = selectedView === "folder"
     && folders.some((folder) => folder.id === selectedFolderId && folder.role === "trash");
   // In Gesendet und Entwürfe zählt, an wen die Mail ging, nicht man selbst.
@@ -72,15 +83,14 @@ export function MailList() {
     && folders.some((folder) => folder.id === selectedFolderId && (folder.role === "sent" || folder.role === "drafts"));
   const showsMailList = selectedView !== "dashboard" && selectedView !== "health";
   const selectedFolder = selectedView === "folder" ? folders.find((folder) => folder.id === selectedFolderId) : undefined;
+  // Ein Ordner gehört immer zu genau einem Konto: dort (und mit nur einem Konto) hilft das Konto-Etikett nicht.
+  const showsAccount = accounts.length > 1 && selectedView !== "folder";
   const title = selectedFolder ? folderLabel(selectedFolder) : viewTitle(selectedView, selectedCategoryId);
-  const unreadCount = useMemo(() => emails.filter((email) => !email.isRead).length, [emails]);
-  const subtitle = selectedCount > 0
-        ? `${selectedCount} ausgewählt`
-        : [
-            selectedFolder ? accountById.get(selectedFolder.accountId)?.displayName : undefined,
-            `${emails.length} ${emails.length === 1 ? "Nachricht" : "Nachrichten"}`,
-            unreadCount > 0 ? `${unreadCount} ungelesen` : undefined
-          ].filter(Boolean).join(" · ");
+  const subtitle = [
+    selectedFolder && accounts.length > 1 ? accountById.get(selectedFolder.accountId)?.displayName : undefined,
+    `${emails.length} ${emails.length === 1 ? "Nachricht" : "Nachrichten"}`,
+    filterCounts.unread > 0 ? `${filterCounts.unread} ungelesen` : undefined
+  ].filter(Boolean).join(" · ");
 
   function openTagPicker() {
     const selectedEmails = emails.filter((email) => selectedIdSet.has(email.id));
@@ -98,7 +108,11 @@ export function MailList() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [selectedFolderId, selectedView, emails.length]);
+  }, [selectedFolderId, selectedView, emails.length, quickFilter]);
+
+  useEffect(() => {
+    setQuickFilter("all");
+  }, [selectedFolderId, selectedView]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -108,23 +122,20 @@ export function MailList() {
   }, [search, searchDraft]);
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-canvas px-3 pb-0 lg:px-4">
-      <header className="flex shrink-0 items-end justify-between gap-4 px-1 pb-3 pt-6">
+    <section className="relative flex h-full min-h-0 flex-col bg-canvas">
+      <header className="flex shrink-0 flex-wrap items-end justify-between gap-x-5 gap-y-3 px-5 pt-10 lg:px-10 lg:pt-12">
         <div className="min-w-0">
-          <h1 className="truncate font-display text-[30px] font-extrabold leading-[34px]">{title}</h1>
-          <p key={subtitle} className="view-enter mt-1 truncate text-[13px] font-medium text-label-2">{subtitle}</p>
+          <h1 className="truncate font-display text-[32px] font-extrabold leading-[36px]">{title}</h1>
+          <p key={subtitle} className="view-enter mt-1.5 truncate text-[14px] font-medium text-label-2">{subtitle}</p>
         </div>
-      </header>
-
-      {showsMailList ? (
-        <>
-          <div className="shrink-0 px-1 pb-2">
-            <label className="search-field flex h-9 max-w-[520px] items-center gap-2 rounded-[10px] bg-surface px-2.5 text-label-2 transition-[max-width,background-color,box-shadow] duration-300 ease-out focus-within:max-w-[680px] focus-within:bg-surface-2 focus-within:ring-2 focus-within:ring-ink/15">
-              <Search size={17} />
+        {showsMailList ? (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <label className="search-field flex h-10 w-[300px] min-w-0 items-center gap-2.5 rounded-[12px] bg-card px-3.5 text-label-2 shadow-card transition-[width,box-shadow] duration-300 ease-out focus-within:w-[380px] focus-within:ring-2 focus-within:ring-ink/15">
+              <Search size={16} className="shrink-0" />
               <input
                 id="mail-search-input"
                 className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-label-2"
-                placeholder="Suchen"
+                placeholder={selectedFolder ? `In ${folderLabel(selectedFolder)} suchen` : "Suchen"}
                 value={searchDraft}
                 onChange={(event) => setSearchDraft(event.target.value)}
               />
@@ -132,115 +143,152 @@ export function MailList() {
                 <button type="button" className="rounded-full p-0.5 text-label-3 hover:text-ink" onClick={() => setSearchDraft("")} title="Suche löschen">
                   <X size={15} />
                 </button>
-              ) : <span className="text-[11px] font-medium text-label-3">Strg F</span>}
+              ) : <span className="shrink-0 rounded-[6px] bg-ink/[0.06] px-1.5 py-0.5 text-[11px] font-semibold text-label-2">Strg F</span>}
             </label>
-            {selectedView === "unifiedInbox" && categories.length > 0 ? (
-              <div className="scrollbar-hidden mt-2.5 flex gap-1.5 overflow-x-auto text-[13px] font-semibold">
-                <button className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 pressable ${!selectedCategoryId ? "bg-ink text-canvas" : "bg-surface text-ink/80 hover:bg-surface-2"}`} onClick={() => void selectCategory(undefined)}>
-                  Alle
-                </button>
-                {categories.map((category) => (
-                  <button
-                    key={category.id}
-                    className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 pressable ${selectedCategoryId === category.id ? "bg-ink text-canvas" : "bg-surface text-ink/80 hover:bg-surface-2"}`}
-                    onClick={() => void selectCategory(category.id)}
-                  >
-                    {category.label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {tags.length > 0 ? (
-              <div className="scrollbar-hidden mt-2.5 flex gap-1.5 overflow-x-auto text-[13px] font-semibold">
-                <button
-                  className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 pressable ${!searchFilters.tagId ? "bg-ink text-canvas" : "bg-surface text-ink/80 hover:bg-surface-2"}`}
-                  onClick={() => void setSearchFilters({ ...searchFilters, tagId: undefined })}
-                >
-                  Alle
-                </button>
-                {tags.map((tag) => (
-                  <button
-                    key={tag.id}
-                    className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 pressable ${searchFilters.tagId === tag.id ? "bg-ink text-canvas" : "bg-surface text-ink/80 hover:bg-surface-2"}`}
-                    onClick={() => void setSearchFilters({ ...searchFilters, tagId: tag.id })}
-                  >
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tag.color }} />
-                    {tag.name}
-                  </button>
-                ))}
-              </div>
-            ) : null}
+            <button
+              type="button"
+              className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-card text-ink shadow-card hover:shadow-lift"
+              title="Aktualisieren"
+              aria-label="Aktualisieren"
+              onClick={() => void sync(false)}
+            >
+              <RefreshCw size={16} className={cn(loading && "animate-spin")} />
+            </button>
+            <button
+              type="button"
+              className="hero-card pressable inline-flex h-10 shrink-0 items-center gap-2 rounded-[12px] px-4 text-[14px] font-semibold"
+              disabled={accounts.length === 0}
+              onClick={() => openComposer()}
+            >
+              <SquarePen size={16} /> Neue Mail
+            </button>
           </div>
+        ) : null}
+      </header>
 
-          <ActionToolbar
-            allSelected={allSelected}
-            selectedCount={selectedCount}
-            permanentlyDeletes={permanentlyDeletes}
-            onSelectAll={(selected) => setEmailSelection(selected ? emails.map((email) => email.id) : [])}
-            onRefresh={() => void sync(false)}
-            onRead={() => void markReadSelected()}
-            onFavorite={() => void toggleFavoriteSelected()}
-            onSnooze={(until) => void snoozeSelected(until)}
-            onImportant={() => void toggleImportantSelected()}
-            onTags={openTagPicker}
-            onArchive={() => void archiveSelected()}
-            onDelete={() => void deleteSelected()}
-          />
-        </>
+      {showsMailList ? (
+        <div className="shrink-0 px-5 pb-3.5 pt-5 lg:px-10">
+          <div className="flex items-center justify-between gap-4">
+            <div className="scrollbar-hidden flex min-w-0 gap-0.5 overflow-x-auto rounded-[12px] bg-ink/[0.05] p-[3px] shadow-[inset_0_1px_2px_rgba(0,0,0,0.06)]" role="tablist" aria-label="Filter">
+              {QUICK_FILTERS.map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={quickFilter === filter.id}
+                  className={cn(
+                    "pressable inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[9px] px-3 text-[13px] font-semibold transition-[background-color,color,box-shadow]",
+                    quickFilter === filter.id ? "bg-card text-ink shadow-card" : "text-label-2 hover:text-ink"
+                  )}
+                  onClick={() => setQuickFilter(filter.id)}
+                >
+                  {filter.label}
+                  <span className={cn("text-[12px] tabular-nums", quickFilter === filter.id ? "text-label-2" : "text-label-3")}>{filterCounts[filter.id]}</span>
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-[13px] font-semibold text-label-2 hover:text-ink">
+              <input type="checkbox" checked={allSelected} onChange={(event) => setEmailSelection(event.target.checked ? filteredEmails.map((email) => email.id) : [])} className="mail-checkbox h-[17px] w-[17px]" />
+              {selectedCount > 0 ? `${selectedCount} ausgewählt` : "Alle auswählen"}
+            </label>
+          </div>
+          {selectedView === "unifiedInbox" && categories.length > 0 ? (
+            <div className="scrollbar-hidden mt-2.5 flex gap-1.5 overflow-x-auto text-[13px] font-semibold">
+              <ChipButton active={!selectedCategoryId} onClick={() => void selectCategory(undefined)}>Alle Kategorien</ChipButton>
+              {categories.map((category) => (
+                <ChipButton key={category.id} active={selectedCategoryId === category.id} onClick={() => void selectCategory(category.id)}>{category.label}</ChipButton>
+              ))}
+            </div>
+          ) : null}
+          {tags.length > 0 ? (
+            <div className="scrollbar-hidden mt-2.5 flex gap-1.5 overflow-x-auto text-[13px] font-semibold">
+              <ChipButton active={!searchFilters.tagId} onClick={() => void setSearchFilters({ ...searchFilters, tagId: undefined })}>Alle Tags</ChipButton>
+              {tags.map((tag) => (
+                <ChipButton key={tag.id} active={searchFilters.tagId === tag.id} onClick={() => void setSearchFilters({ ...searchFilters, tagId: tag.id })}>
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tag.color }} />
+                  {tag.name}
+                </ChipButton>
+              ))}
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {showsMailList ? (
-        <>
+        <div className="mx-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-[18px] bg-card shadow-card lg:mx-10">
           <div
-            className="mail-scroll min-h-0 flex-1 space-y-1 overflow-y-auto pb-24 pt-1"
+            className="mail-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-28 pt-1"
             onScroll={(event) => {
               const element = event.currentTarget;
-              if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240 && visibleCount < emails.length) {
-                setVisibleCount((count) => Math.min(count + PAGE_SIZE, emails.length));
+              if (element.scrollTop + element.clientHeight >= element.scrollHeight - 240 && visibleCount < filteredEmails.length) {
+                setVisibleCount((count) => Math.min(count + PAGE_SIZE, filteredEmails.length));
               }
             }}
           >
             {loading && emails.length === 0 ? <MailListSkeleton /> : null}
-            {!loading && emails.length === 0 ? (
+            {!loading && filteredEmails.length === 0 ? (
               <div className="view-enter mx-auto flex max-w-sm flex-col items-center px-6 py-16 text-center">
                 <span className="pop-in flex h-14 w-14 items-center justify-center rounded-[14px] bg-surface text-label-2">
                   {snoozedView ? <AlarmClock size={20} /> : syncError ? <AlertCircle size={20} /> : <MailOpen size={20} />}
                 </span>
                 <h2 className="mt-4 font-display text-[20px] font-bold">
-                  {snoozedView ? "Keine Erinnerungen" : accounts.length === 0 ? "Noch kein Konto verbunden" : syncError ? "Synchronisation fehlgeschlagen" : hasSynced ? "Keine Nachrichten gefunden" : "Bereit für die erste Synchronisierung"}
+                  {emails.length > 0 ? "Nichts für diesen Filter" : snoozedView ? "Keine Erinnerungen" : accounts.length === 0 ? "Noch kein Konto verbunden" : syncError ? "Synchronisation fehlgeschlagen" : hasSynced ? "Keine Nachrichten gefunden" : "Bereit für die erste Synchronisierung"}
                 </h2>
                 <p className="mt-2 text-[14px] leading-5 text-label-2">
-                  {snoozedView ? "Stelle eine Mail mit dem Wecker-Symbol oder der Taste H zurück. Sie kommt zur gewählten Zeit wieder in den Posteingang." : accounts.length === 0 ? "Verbinde in den Einstellungen ein E-Mail-Konto, um loszulegen." : syncError ? syncError : hasSynced ? "In dieser Ansicht gibt es momentan keine passenden E-Mails." : "LunaMail lädt deine Nachrichten sicher auf dieses Gerät."}
+                  {emails.length > 0 ? "Wähle oben „Alle“, um wieder alle Nachrichten zu sehen." : snoozedView ? "Stelle eine Mail mit dem Wecker-Symbol oder der Taste H zurück. Sie kommt zur gewählten Zeit wieder in den Posteingang." : accounts.length === 0 ? "Verbinde in den Einstellungen ein E-Mail-Konto, um loszulegen." : syncError ? syncError : hasSynced ? "In dieser Ansicht gibt es momentan keine passenden E-Mails." : "LunaMail lädt deine Nachrichten sicher auf dieses Gerät."}
                 </p>
-                {accounts.length > 0 && !hasSynced ? (
+                {accounts.length > 0 && !hasSynced && emails.length === 0 ? (
                   <button className="accent-primary mt-5 inline-flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-[14px] font-bold" onClick={() => void sync(false)}>
                     <RefreshCw size={13} /> Jetzt synchronisieren
                   </button>
                 ) : null}
               </div>
             ) : null}
-            {visibleEmails.map((email, index) => (
-              <MailRow
-                key={email.id}
-                email={email}
-                active={selectedEmail?.id === email.id}
-                selected={selectedIdSet.has(email.id)}
-                anySelected={selectedCount > 0}
-                accountLabel={accountById.get(email.accountId)?.displayName}
-                accountColor={settings.accountAppearance?.[String(email.accountId)]?.color}
-                permanentlyDeletes={permanentlyDeletes}
-                showsRecipient={showsRecipient}
-                snoozedView={snoozedView}
-                onUnsnooze={unsnoozeEmail}
-                enterIndex={index < 15 ? index : 0}
-                leaving={leavingIds.has(email.id)}
-                onSelect={selectEmail}
-                onToggleSelection={toggleEmailSelection}
-                onQuickAction={quickAction}
-              />
-            ))}
+            {visibleEmails.map((email, index) => {
+              const group = snoozedView ? undefined : dayGroup(email.receivedAt);
+              const previous = index > 0 && !snoozedView ? dayGroup(visibleEmails[index - 1].receivedAt) : undefined;
+              return (
+                <Fragment key={email.id}>
+                  {group && group !== previous ? (
+                    <div className="px-3 pb-1.5 pt-4 text-[12px] font-bold uppercase tracking-[0.05em] text-label-3">{group}</div>
+                  ) : null}
+                  <MailRow
+                    email={email}
+                    active={selectedEmail?.id === email.id}
+                    selected={selectedIdSet.has(email.id)}
+                    anySelected={selectedCount > 0}
+                    accountLabel={showsAccount ? accountById.get(email.accountId)?.displayName : undefined}
+                    accountColor={accountColor(accounts.findIndex((account) => account.id === email.accountId), settings.accountAppearance?.[String(email.accountId)]?.color)}
+                    permanentlyDeletes={permanentlyDeletes}
+                    showsRecipient={showsRecipient}
+                    snoozedView={snoozedView}
+                    onUnsnooze={unsnoozeEmail}
+                    enterIndex={index < 15 ? index : 0}
+                    leaving={leavingIds.has(email.id)}
+                    onSelect={selectEmail}
+                    onToggleSelection={toggleEmailSelection}
+                    onQuickAction={quickAction}
+                  />
+                </Fragment>
+              );
+            })}
           </div>
-        </>
+        </div>
+      ) : null}
+
+      {showsMailList && selectedCount > 0 ? (
+        <SelectionBar
+          selectedCount={selectedCount}
+          permanentlyDeletes={permanentlyDeletes}
+          onClear={() => setEmailSelection([])}
+          onRead={() => void markReadSelected()}
+          onFavorite={() => void toggleFavoriteSelected()}
+          onSnooze={(until) => void snoozeSelected(until)}
+          onImportant={() => void toggleImportantSelected()}
+          onTags={openTagPicker}
+          onArchive={() => void archiveSelected()}
+          onDelete={() => void deleteSelected()}
+        />
       ) : null}
 
       {tagPickerOpen ? (
@@ -283,57 +331,64 @@ export function MailList() {
   );
 }
 
-function ActionToolbar({
-  allSelected, selectedCount, permanentlyDeletes, onSelectAll, onRefresh, onRead,
-  onFavorite, onSnooze, onImportant, onTags, onArchive, onDelete
+type QuickFilter = "all" | "unread" | "attachments" | "favorites";
+
+const QUICK_FILTERS: { id: QuickFilter; label: string }[] = [
+  { id: "all", label: "Alle" },
+  { id: "unread", label: "Ungelesen" },
+  { id: "attachments", label: "Mit Anhang" },
+  { id: "favorites", label: "Favoriten" }
+];
+
+function matchesQuickFilter(email: Email, filter: QuickFilter) {
+  if (filter === "unread") return !email.isRead;
+  if (filter === "attachments") return email.hasAttachments;
+  if (filter === "favorites") return email.isFavorite;
+  return true;
+}
+
+function ChipButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      className={cn("pressable inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[9px] px-3", active ? "bg-ink text-canvas" : "bg-card text-ink/80 shadow-card hover:text-ink")}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Schwebende Leiste, nur solange Mails ausgewählt sind. */
+function SelectionBar({
+  selectedCount, permanentlyDeletes, onClear, onRead, onFavorite, onSnooze, onImportant, onTags, onArchive, onDelete
 }: {
-  onSnooze: (until: Date) => void;
-  allSelected: boolean;
   selectedCount: number;
   permanentlyDeletes: boolean;
-  onSelectAll: (selected: boolean) => void;
-  onRefresh: () => void;
+  onClear: () => void;
   onRead: () => void;
   onFavorite: () => void;
+  onSnooze: (until: Date) => void;
   onImportant: () => void;
   onTags: () => void;
   onArchive: () => void;
   onDelete: () => void;
 }) {
-  const disabled = selectedCount === 0;
+  const action = "pressable inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-[rgb(127_127_127/0.16)] px-2.5 text-[13px] font-semibold transition-colors hover:bg-[rgb(127_127_127/0.28)]";
   return (
-    <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-line px-1">
-      <label className="mr-auto inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full py-1 pl-2 pr-3 text-[13px] font-medium text-label-2 hover:text-ink">
-        <input type="checkbox" checked={allSelected} onChange={(event) => onSelectAll(event.target.checked)} className="mail-checkbox h-[18px] w-[18px]" />
-        Alle
-      </label>
-      <ToolbarButton label="Aktualisieren" icon={<RefreshCw size={16} />} onClick={onRefresh} />
-      <ToolbarButton label="Als gelesen markieren" icon={<CheckCheck size={16} />} onClick={onRead} disabled={disabled} />
-      <ToolbarButton label="Favorisieren" icon={<Star size={16} />} onClick={onFavorite} disabled={disabled} />
-      <ToolbarButton label="Als wichtig markieren" icon={<AlertCircle size={16} />} onClick={onImportant} disabled={disabled} />
-      <SnoozeMenu onSnooze={onSnooze} className={cn(disabled && "pointer-events-none opacity-30")} trigger={<AlarmClock size={16} />} />
-      <ToolbarButton label="Tags" icon={<TagIcon size={16} />} onClick={onTags} disabled={disabled} />
-      <ToolbarButton label="Archivieren" icon={<Archive size={16} />} onClick={onArchive} disabled={disabled} />
-      <ToolbarButton label={permanentlyDeletes ? "Endgültig löschen" : "Löschen"} icon={<Trash2 size={16} />} onClick={onDelete} disabled={disabled} danger />
+    <div className="slide-up-in hero-card absolute bottom-7 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1.5 overflow-visible rounded-[16px] py-1.5 pl-4 pr-1.5" role="toolbar" aria-label="Aktionen für die Auswahl">
+      <span className="mr-2 shrink-0 whitespace-nowrap text-[14px] font-bold">{selectedCount} ausgewählt</span>
+      <button type="button" className={action} onClick={onRead}><CheckCheck size={15} /> Gelesen</button>
+      <SnoozeMenu onSnooze={onSnooze} placement="above" align="left" buttonClassName={action} trigger={<><AlarmClock size={15} /> Erinnern</>} />
+      <button type="button" className={action} onClick={onFavorite}><Star size={15} /> Favorit</button>
+      <button type="button" className={action} onClick={onImportant}><AlertCircle size={15} /> Wichtig</button>
+      <button type="button" className={action} onClick={onTags}><TagIcon size={15} /> Tags</button>
+      <button type="button" className={action} onClick={onArchive}><Archive size={15} /> Archivieren</button>
+      <button type="button" className={cn(action, "text-[#FF6B6B]")} onClick={onDelete}><Trash2 size={15} /> {permanentlyDeletes ? "Endgültig löschen" : "Löschen"}</button>
+      <button type="button" className="pressable inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] hover:bg-[rgb(127_127_127/0.2)]" onClick={onClear} title="Auswahl aufheben" aria-label="Auswahl aufheben">
+        <X size={16} />
+      </button>
     </div>
-  );
-}
-
-function ToolbarButton({ label, icon, onClick, disabled = false, danger = false }: { label: string; icon: ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean }) {
-  return (
-    <button
-      className={cn(
-        "pressable inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] transition-[color,background-color,opacity,transform] duration-200",
-        danger ? "text-danger hover:bg-danger/10" : "text-label-2 hover:bg-surface hover:text-ink",
-        disabled && "pointer-events-none opacity-30"
-      )}
-      disabled={disabled}
-      onClick={onClick}
-      title={label}
-      aria-label={label}
-    >
-      {icon}
-    </button>
   );
 }
 
@@ -374,23 +429,26 @@ const MailRow = memo(function MailRow({
     void onSelect(email);
   }
 
+  const preview = useMemo(() => cleanPreview(email.preview), [email.preview]);
+
   return (
     <div
       role="button"
       tabIndex={0}
       className={cn(
-        "mail-row group relative flex w-full cursor-pointer items-start gap-3 rounded-[12px] px-3 py-3 text-left transition-colors duration-150",
-        "after:pointer-events-none after:absolute after:bottom-0 after:left-[68px] after:right-3 after:h-px after:bg-line",
+        "mail-row group relative flex h-[64px] w-full cursor-pointer items-center gap-3.5 rounded-[12px] pl-3 pr-3 text-left transition-colors duration-150",
         leaving ? "mail-row-leave" : "mail-row-enter",
-        active ? "bg-surface after:opacity-0" : selected ? "bg-ink/[0.05] after:opacity-0" : "hover:bg-ink/[0.03] hover:after:opacity-0"
+        active ? "bg-surface" : selected ? "bg-ink/[0.06]" : unread ? "bg-[rgb(var(--unread)/0.09)] hover:bg-[rgb(var(--unread)/0.14)]" : "hover:bg-ink/[0.035]"
       )}
       ref={rowRef}
       style={{ "--i": enterIndex, ...(leaving && heightRef.current ? { "--leave-h": `${heightRef.current}px` } : {}) } as CSSProperties}
       aria-hidden={leaving || undefined}
+      aria-label={unread ? `Ungelesen: ${sender}` : undefined}
       onClick={() => void onSelect(email)}
       onKeyDown={openFromKeyboard}
     >
-      <span className="group/tile relative mt-0.5 shrink-0">
+      {unread ? <span className="absolute bottom-3 left-0 top-3 w-[3px] rounded-full bg-[rgb(var(--unread))]" aria-hidden="true" /> : null}
+      <span className="group/tile relative shrink-0">
         <SenderTile address={counterpart} name={sender} hidden={selected || anySelected} />
         <input
           type="checkbox"
@@ -400,46 +458,43 @@ const MailRow = memo(function MailRow({
           className={cn("mail-checkbox absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 transition-opacity", selected || anySelected ? "opacity-100" : "opacity-0 group-hover/tile:opacity-100 group-focus-visible:opacity-100")}
           aria-label="Mail auswählen"
         />
-        {unread && !anySelected ? <span className="dot-in absolute -left-1 -top-1 h-3 w-3 rounded-full border-2 border-canvas bg-[rgb(var(--accent))]" aria-label="Ungelesen" /> : null}
+        {unread && !anySelected ? <span className="dot-in absolute -left-1 -top-1 h-3.5 w-3.5 rounded-full border-[2.5px] border-card bg-[rgb(var(--unread))]" aria-hidden="true" /> : null}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("min-w-0 flex-1 truncate text-[15px] leading-5", unread ? "font-extrabold" : "font-semibold")}>{sender}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className={cn("min-w-0 flex-1 truncate text-[14px] leading-5", unread ? "font-extrabold text-ink" : "font-medium text-ink/70")}>{sender}</span>
+          {accountLabel ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-label-3">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: accountColor ?? "rgb(var(--label-3))" }} />
+              {accountLabel}
+            </span>
+          ) : null}
+          {email.tags.slice(0, 2).map((tag) => (
+            <span key={tag.id} className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-ink/[0.05] px-1.5 py-px text-[11px] font-medium text-label-2">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
+              {tag.name}
+            </span>
+          ))}
           {email.hasAttachments ? <Paperclip size={13} className="shrink-0 text-label-2" /> : null}
           {email.isImportant ? <AlertCircle size={13} className="pop-in shrink-0 text-flag" /> : null}
           {email.isFavorite ? <Star size={13} className="pop-in shrink-0 fill-flag text-flag" /> : null}
           {snoozedView ? <AlarmClock size={13} className="shrink-0 text-label-2" /> : null}
-          <time className={cn("ml-1 shrink-0 whitespace-nowrap text-[13px] font-medium tabular-nums", unread ? "text-ink" : "text-label-2")}>{timeLabel}</time>
+          <time className={cn("shrink-0 whitespace-nowrap text-[12px] tabular-nums transition-opacity group-hover:opacity-0", unread ? "font-bold text-[rgb(var(--unread))]" : "font-medium text-label-3")}>{timeLabel}</time>
         </span>
-        <span className={cn("mt-0.5 block truncate text-[14px] leading-5", unread ? "font-semibold text-ink" : "text-ink/85")}>{email.subject || "(Kein Betreff)"}</span>
-        <span className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-label-2">{email.preview || "Keine Vorschau verfügbar"}</span>
-        {email.tags.length > 0 || accountLabel ? (
-          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {accountLabel ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-label-3">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: accountColor ?? "rgb(var(--label-3))" }} />
-                {accountLabel}
-              </span>
-            ) : null}
-            {email.tags.slice(0, 3).map((tag) => (
-              <span key={tag.id} className="inline-flex items-center gap-1 rounded-[6px] bg-surface px-2 py-0.5 text-[11px] font-medium text-label-2">
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: tag.color }} />
-                {tag.name}
-              </span>
-            ))}
-            {email.tags.length > 3 ? <span className="text-[11px] text-label-3">+{email.tags.length - 3}</span> : null}
-          </span>
-        ) : null}
+        <span className="mt-0.5 block truncate text-[13px] leading-5">
+          <span className={unread ? "font-bold text-ink" : "font-normal text-ink/65"}>{email.subject || "(Kein Betreff)"}</span>
+          {preview ? <span className={unread ? "text-label-2" : "text-label-3"}> – {preview}</span> : null}
+        </span>
       </span>
-      <span className="pointer-events-none absolute right-2.5 top-2 flex translate-x-2 scale-95 items-center gap-0.5 rounded-[10px] border border-line bg-canvas p-0.5 opacity-0 shadow-float transition-[opacity,transform] duration-200 ease-out group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100">
-        <QuickButton label={email.isRead ? "Als ungelesen markieren" : "Als gelesen markieren"} onClick={() => void onQuickAction(email.id, "read")}><MailOpen size={14} /></QuickButton>
+      <span className="pointer-events-none absolute right-2.5 top-1/2 flex -translate-y-1/2 translate-x-2 scale-95 items-center gap-0.5 rounded-[11px] bg-card p-[3px] opacity-0 shadow-lift transition-[opacity,transform] duration-200 ease-out group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:scale-100 group-hover:opacity-100">
+        <QuickButton label={email.isRead ? "Als ungelesen markieren" : "Als gelesen markieren"} onClick={() => void onQuickAction(email.id, "read")}><MailOpen size={15} /></QuickButton>
         {snoozedView
-          ? <QuickButton label="Jetzt zurückholen" onClick={() => void onUnsnooze(email.id)}><Inbox size={14} /></QuickButton>
-          : <QuickButton label="In einer Stunde erinnern" onClick={() => void onQuickAction(email.id, "snooze")}><AlarmClock size={14} /></QuickButton>}
-        <QuickButton label="Favorit" active={email.isFavorite} onClick={() => void onQuickAction(email.id, "favorite")}><Star size={14} /></QuickButton>
-        <QuickButton label="Wichtig" active={email.isImportant} onClick={() => void onQuickAction(email.id, "important")}><AlertCircle size={14} /></QuickButton>
-        <QuickButton label="Archivieren" onClick={() => void onQuickAction(email.id, "archive")}><Archive size={14} /></QuickButton>
-        <QuickButton label={permanentlyDeletes ? "Endgültig löschen" : "Löschen"} danger onClick={() => void onQuickAction(email.id, "delete")}><Trash2 size={14} /></QuickButton>
+          ? <QuickButton label="Jetzt zurückholen" onClick={() => void onUnsnooze(email.id)}><Inbox size={15} /></QuickButton>
+          : <QuickButton label="In einer Stunde erinnern" onClick={() => void onQuickAction(email.id, "snooze")}><AlarmClock size={15} /></QuickButton>}
+        <QuickButton label="Favorit" active={email.isFavorite} onClick={() => void onQuickAction(email.id, "favorite")}><Star size={15} /></QuickButton>
+        <QuickButton label="Wichtig" active={email.isImportant} onClick={() => void onQuickAction(email.id, "important")}><AlertCircle size={15} /></QuickButton>
+        <QuickButton label="Archivieren" onClick={() => void onQuickAction(email.id, "archive")}><Archive size={15} /></QuickButton>
+        <QuickButton label={permanentlyDeletes ? "Endgültig löschen" : "Löschen"} danger onClick={() => void onQuickAction(email.id, "delete")}><Trash2 size={15} /></QuickButton>
       </span>
     </div>
   );
@@ -451,7 +506,7 @@ function SenderTile({ address, name, hidden }: { address: string; name: string; 
     <SenderAvatar
       address={address}
       name={name}
-      className={cn("h-11 w-11 text-[15px] transition-opacity", hidden ? "opacity-0" : "group-hover/tile:opacity-0")}
+      className={cn("h-[38px] w-[38px] text-[13px] transition-opacity", hidden ? "opacity-0" : "group-hover/tile:opacity-0")}
     />
   );
 }
@@ -461,7 +516,7 @@ function QuickButton({ label, children, onClick, active = false, danger = false 
     <button
       type="button"
       className={cn(
-        "pressable inline-flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors",
+        "pressable inline-flex h-[30px] w-[30px] items-center justify-center rounded-[8px] transition-colors",
         active ? "text-flag" : danger ? "text-label-2 hover:bg-danger/10 hover:text-danger" : "text-label-2 hover:bg-surface hover:text-ink"
       )}
       onClick={(event) => {
@@ -540,6 +595,18 @@ function viewTitle(view: ReturnType<typeof useMailStore.getState>["selectedView"
   if (view === "important") return "Wichtig";
   if (view === "snoozed") return "Erinnerungen";
   return "Nachrichten";
+}
+
+/** Überschrift der Tagesgruppe in der Liste. */
+function dayGroup(value: string) {
+  const date = new Date(value);
+  const startOfDay = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (days <= 0) return "Heute";
+  if (days === 1) return "Gestern";
+  if (days < 7) return "Diese Woche";
+  if (days < 31) return "Diesen Monat";
+  return "Älter";
 }
 
 function formatSnoozeTime(value: string) {

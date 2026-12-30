@@ -5,11 +5,14 @@ import { cn } from "../lib/cn";
 import { snoozePresets } from "../stores/mailStore";
 
 /** Knopf mit Menü „Später erinnern“: feste Zeitpunkte plus eigener Termin. */
-export function SnoozeMenu({ onSnooze, align = "right", trigger, className }: {
+export function SnoozeMenu({ onSnooze, align = "right", placement = "below", trigger, className, buttonClassName }: {
   onSnooze: (until: Date) => void;
   align?: "left" | "right";
+  /** „above“ für Leisten am unteren Rand, damit das Menü nach oben aufgeht. */
+  placement?: "below" | "above";
   trigger?: ReactNode;
   className?: string;
+  buttonClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
@@ -45,11 +48,11 @@ export function SnoozeMenu({ onSnooze, align = "right", trigger, className }: {
 
   return (
     <div ref={ref} className={cn("relative", className)} onClick={(event) => event.stopPropagation()}>
-      <button type="button" className="reader-icon-button" title="Später erinnern (H)" aria-label="Später erinnern" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className={buttonClassName ?? "reader-icon-button"} title="Später erinnern (H)" aria-label="Später erinnern" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {trigger ?? <AlarmClock size={18} />}
       </button>
       {open ? (
-        <div className={cn("menu-enter absolute top-full z-[80] mt-2 w-64 rounded-[12px] border border-line bg-canvas p-1.5 shadow-float", align === "right" ? "right-0" : "left-0")}>
+        <div className={cn("menu-enter absolute z-[80] w-64 rounded-[12px] border border-line bg-canvas p-1.5 text-ink shadow-float", placement === "above" ? "bottom-full mb-2" : "top-full mt-2", align === "right" ? "right-0" : "left-0")}>
           <div className="px-2.5 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-[0.06em] text-label-3">Später erinnern</div>
           {presets.map((preset, index) => (
             <button key={preset.id} style={{ "--i": index + 1 } as CSSProperties} className="stagger-item pressable flex h-9 w-full items-center justify-between gap-3 rounded-[8px] px-2.5 text-left text-[14px] font-medium transition-colors hover:bg-surface" onClick={() => choose(preset.until)}>

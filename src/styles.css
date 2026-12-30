@@ -36,6 +36,8 @@
   --danger: 225 25 0;
   --flag: 194 124 14;
   --accent: 0 0 0;
+  /* Markierung für ungelesene Mails (AS-Petrol), solange keine Akzentfarbe gewählt ist. */
+  --unread: 69 125 141;
   --accent-soft: 243 243 243;
   --accent-contrast: 255 255 255;
   --app-font-size: 16px;
@@ -63,6 +65,7 @@
   --danger: 255 90 71;
   --flag: 245 166 35;
   --accent: 255 255 255;
+  --unread: 116 172 188;
   --accent-soft: 22 22 22;
   --accent-contrast: 0 0 0;
   --sheet: 19 19 21;
@@ -88,6 +91,7 @@
   --danger: 255 107 90;
   --flag: 242 182 79;
   --accent: 231 232 235;
+  --unread: 126 180 195;
   --accent-soft: 62 63 67;
   --accent-contrast: 18 18 20;
   --sheet: 50 51 55;
@@ -277,8 +281,7 @@ select:focus-visible,
 }
 
 .reader-toolbar {
-  background: rgb(var(--canvas) / 0.86);
-  backdrop-filter: saturate(1.4) blur(14px);
+  background: transparent;
 }
 
 .reader-icon-danger:hover {

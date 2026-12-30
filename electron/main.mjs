@@ -86,6 +86,7 @@ function createWindow() {
   });
 
   mainWindow.once("ready-to-show", () => mainWindow.show());
+  mainWindow.on("focus", () => updater?.checkSoon());
   mainWindow.on("maximize", () => emit("window-maximized-changed", true));
   mainWindow.on("unmaximize", () => emit("window-maximized-changed", false));
   mainWindow.on("close", (event) => {
@@ -232,7 +233,7 @@ app.whenReady().then(async () => {
     openExternal: (url) => shell.openExternal(url)
   });
   await backend.init();
-  updater = new AppUpdater(emit);
+  updater = new AppUpdater(emit, showWindow);
   registerIpc();
   createWindow();
   createTray();
