@@ -45,7 +45,8 @@ export function AppLayout() {
             </div>
           </div>
           <MailReader />
-          {selectedView === "dashboard" ? null : <button
+          {/* Dashboard und Mail-Listen haben „Neue Mail“ oben im Kopf. */}
+          {selectedView !== "health" ? null : <button
             className="group pressable fab-enter accent-primary compose-fab absolute bottom-6 right-6 z-30 inline-flex h-14 w-14 items-center justify-center rounded-full shadow-float transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={!hasAccounts}
             onClick={() => openComposer()}

@@ -1,5 +1,5 @@
 import DOMPurify from "dompurify";
-import { AlarmClock, Archive, Ban, MailX, Check, ChevronDown, ChevronUp, Download, Forward, Mail, Maximize2, Paperclip, Reply, ReplyAll, Send, ShieldAlert, ShieldCheck, Star, Trash2, UserPlus, X } from "lucide-react";
+import { AlarmClock, Archive, Ban, MailX, Check, ChevronDown, ChevronUp, Download, Forward, Mail, Maximize2, MoreHorizontal, Paperclip, Reply, ReplyAll, Send, ShieldAlert, ShieldCheck, Star, Trash2, UserPlus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { desktopDialog, openExternalLink } from "../services/desktop";
@@ -96,118 +96,128 @@ export function MailReader() {
     }
   }
 
+  const hasHtmlBody = Boolean(htmlView?.document);
+  const snoozedUntil = selectedEmail.snoozedUntil && new Date(selectedEmail.snoozedUntil).getTime() > Date.now() ? new Date(selectedEmail.snoozedUntil) : undefined;
+  const attachmentCount = selectedEmail.attachments.length;
+
   return (
-    <div className={cn("mail-reader-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-scrim/30 p-6 backdrop-blur-[6px] sm:p-8", closing && "is-closing pointer-events-none")} onClick={closeEmail}>
+    <div className={cn("mail-reader-backdrop fixed inset-0 z-[60] flex items-center justify-center bg-scrim/30 p-4 backdrop-blur-[6px] sm:p-7", closing && "is-closing pointer-events-none")} onClick={closeEmail}>
       <aside
         role="dialog"
         aria-modal="true"
         aria-label={selectedEmail.subject || "E-Mail"}
-        className="mail-reader-panel mail-scroll max-h-full w-[min(1600px,max(1120px,82vw),100%)] overflow-y-auto rounded-[14px] border border-line bg-canvas shadow-float"
+        className="mail-reader-panel flex h-full max-h-full w-[min(1480px,max(1080px,80vw),100%)] flex-col overflow-hidden rounded-[20px] bg-sheet shadow-float"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="reader-toolbar sticky top-0 z-10 flex h-14 items-center gap-1 border-b border-line px-4 lg:px-6">
+        <div className="reader-toolbar flex h-[60px] shrink-0 items-center gap-1 px-4 lg:px-5">
           <div className="flex items-center gap-0.5">
-            <button className="reader-icon-button" title="Vorherige Mail (K)" disabled={position <= 0} onClick={() => void openAdjacentEmail(-1)}><ChevronUp size={18} /></button>
-            <button className="reader-icon-button" title="Nächste Mail (J)" disabled={position < 0 || position >= emails.length - 1} onClick={() => void openAdjacentEmail(1)}><ChevronDown size={18} /></button>
-            {position >= 0 ? <span className="ml-1.5 overflow-hidden text-[12px] font-medium tabular-nums text-label-3"><span key={position} className="count-tick">{position + 1}</span> von {emails.length}</span> : null}
+            <button className="reader-icon-button" title="Vorherige Mail (K)" aria-label="Vorherige Mail" disabled={position <= 0} onClick={() => void openAdjacentEmail(-1)}><ChevronUp size={18} /></button>
+            <button className="reader-icon-button" title="Nächste Mail (J)" aria-label="Nächste Mail" disabled={position < 0 || position >= emails.length - 1} onClick={() => void openAdjacentEmail(1)}><ChevronDown size={18} /></button>
+            {position >= 0 ? <span className="ml-1.5 mr-3 overflow-hidden whitespace-nowrap text-[12px] font-medium tabular-nums text-label-3"><span key={position} className="count-tick">{position + 1}</span> von {emails.length}</span> : null}
+          </div>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <button className="hero-card pressable inline-flex h-9 shrink-0 items-center gap-2 rounded-[10px] px-3.5 text-[13px] font-semibold" title="Antworten (R)" onClick={replyToSelected}><Reply size={15} /> Antworten</button>
+            <button className="pressable inline-flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-card px-3 text-[13px] font-semibold shadow-card hover:shadow-lift" title="Allen antworten (A)" onClick={replyAllToSelected}><ReplyAll size={15} /> Allen</button>
+            <button className="pressable inline-flex h-9 shrink-0 items-center gap-2 rounded-[10px] bg-card px-3 text-[13px] font-semibold shadow-card hover:shadow-lift" title="Weiterleiten (F)" onClick={forwardSelected}><Forward size={15} /> Weiterleiten</button>
           </div>
           <div className="ml-auto flex items-center gap-0.5">
-            <button className="reader-icon-button" title="Antworten (R)" onClick={replyToSelected}><Reply size={18} /></button>
-            <button className="reader-icon-button" title="Allen antworten (A)" onClick={replyAllToSelected}><ReplyAll size={18} /></button>
-            <button className="reader-icon-button" title="Weiterleiten (F)" onClick={forwardSelected}><Forward size={18} /></button>
-            <span className="mx-1.5 h-5 w-px bg-line" />
             <SnoozeMenu onSnooze={(until) => void snoozeSelected(until)} />
-            <button className={cn("reader-icon-button", selectedEmail.isFavorite && "text-flag hover:text-flag")} title={selectedEmail.isFavorite ? "Favorit entfernen (S)" : "Favorit (S)"} onClick={() => void toggleFavoriteSelected()}>
+            <button className={cn("reader-icon-button", selectedEmail.isFavorite && "text-flag hover:text-flag")} title={selectedEmail.isFavorite ? "Favorit entfernen (S)" : "Favorit (S)"} aria-label="Favorit" onClick={() => void toggleFavoriteSelected()}>
               <Star key={String(selectedEmail.isFavorite)} size={18} className={selectedEmail.isFavorite ? "pop-in fill-current" : undefined} />
             </button>
-            <button className="reader-icon-button" title="Als ungelesen markieren (U)" onClick={() => void markUnreadSelected()}><Mail size={18} /></button>
-            <button className="reader-icon-button" title="Archivieren (E)" onClick={() => void archiveSelected()}><Archive size={18} /></button>
-            {selectedEmail.spam ? null : (
-              <button className="reader-icon-button" title="Als Spam melden" onClick={() => void markAsSpam(selectedEmail)}><ShieldAlert size={18} /></button>
-            )}
-            <button className="reader-icon-button reader-icon-danger" title="Absender blockieren" onClick={() => setConfirmBlock(true)}><Ban size={18} /></button>
-            <button className="reader-icon-button reader-icon-danger" title="Löschen (Entf)" onClick={() => void deleteSelected()}><Trash2 size={18} /></button>
+            <button className="reader-icon-button" title="Archivieren (E)" aria-label="Archivieren" onClick={() => void archiveSelected()}><Archive size={18} /></button>
+            <button className="reader-icon-button reader-icon-danger" title="Löschen (Entf)" aria-label="Löschen" onClick={() => void deleteSelected()}><Trash2 size={18} /></button>
+            <MoreMenu
+              items={[
+                { label: "Als ungelesen markieren", hint: "U", icon: <Mail size={15} />, onSelect: () => void markUnreadSelected() },
+                ...(selectedEmail.spam ? [] : [{ label: "Als Spam melden", icon: <ShieldAlert size={15} />, onSelect: () => void markAsSpam(selectedEmail) }]),
+                { label: "Absender blockieren", icon: <Ban size={15} />, danger: true, onSelect: () => setConfirmBlock(true) }
+              ]}
+            />
             <span className="mx-1.5 h-5 w-px bg-line" />
-            <button className="reader-icon-button" title="Schließen (Esc)" onClick={closeEmail}><X size={19} /></button>
+            <button className="reader-icon-button" title="Schließen (Esc)" aria-label="Schließen" onClick={closeEmail}><X size={19} /></button>
           </div>
         </div>
-        <article key={selectedEmail.id} data-direction={direction} className="reader-swap w-full px-6 pb-8 pt-7 lg:px-10">
-          <header className="mb-6 border-b border-line pb-5">
-            {selectedEmail.snoozedUntil && new Date(selectedEmail.snoozedUntil).getTime() > Date.now() ? (
-              <div className="mb-5 flex items-center gap-3 rounded-[10px] bg-surface px-4 py-2.5 text-[13px] font-medium text-label-2">
-                <AlarmClock size={15} className="shrink-0" />
-                <span className="min-w-0 flex-1">Erinnerung am {new Date(selectedEmail.snoozedUntil).toLocaleString("de-DE", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</span>
-                <button className="pressable rounded-[8px] px-2.5 py-1 font-semibold text-ink hover:bg-surface-2" onClick={() => { void unsnoozeEmail(selectedEmail.id); closeEmail(); }}>Jetzt zurückholen</button>
-              </div>
-            ) : null}
-            <h2 className="max-w-[820px] font-display text-[26px] font-extrabold leading-[31px] sm:text-[28px]">{selectedEmail.subject || "(Kein Betreff)"}</h2>
-            <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
-              <div className="flex min-w-0 items-center gap-3">
-                <SenderAvatar address={selectedEmail.sender} name={senderContact.name || selectedEmail.sender} className="h-11 w-11 text-[15px]" />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <div className="truncate text-[15px] font-bold">{senderContact.name || selectedEmail.sender || "Unbekannter Absender"}</div>
-                    {senderContact.email ? (
-                      <button
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-label-2 transition hover:bg-surface hover:text-ink disabled:cursor-default disabled:text-ink"
-                        disabled={senderSaved}
-                        title={senderSaved ? "Kontakt ist gespeichert" : "Als Kontakt speichern"}
-                        onClick={() => void saveContact({ name: senderContact.name, email: senderContact.email, isFavorite: false })}
-                      >
-                        {senderSaved ? <Check size={13} /> : <UserPlus size={13} />}
-                      </button>
-                    ) : null}
-                  </div>
-                  <div className="truncate text-[13px] text-label-2">{senderContact.email ? `${senderContact.email} · ` : ""}an {selectedEmail.recipients || "mich"}</div>
+
+        <article key={selectedEmail.id} data-direction={direction} className="reader-swap flex min-h-0 w-full flex-1 flex-col">
+          <header className="shrink-0 px-5 pb-3.5 pt-1 lg:px-6">
+            <div className="flex items-center gap-3.5">
+              <SenderAvatar address={selectedEmail.sender} name={senderContact.name || selectedEmail.sender} className="h-10 w-10 shrink-0 text-[14px]" />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate font-display text-[21px] font-extrabold leading-[26px]" title={selectedEmail.subject || undefined}>{selectedEmail.subject || "(Kein Betreff)"}</h2>
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-label-2">
+                  <span className="shrink-0 font-semibold text-ink">{senderContact.name || senderContact.email || selectedEmail.sender || "Unbekannter Absender"}</span>
+                  {senderContact.email ? (
+                    <button
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-label-2 transition hover:bg-ink/[0.06] hover:text-ink disabled:cursor-default disabled:text-ink"
+                      disabled={senderSaved}
+                      title={senderSaved ? "Kontakt ist gespeichert" : "Als Kontakt speichern"}
+                      aria-label={senderSaved ? "Kontakt ist gespeichert" : "Als Kontakt speichern"}
+                      onClick={() => void saveContact({ name: senderContact.name, email: senderContact.email, isFavorite: false })}
+                    >
+                      {senderSaved ? <Check size={12} /> : <UserPlus size={12} />}
+                    </button>
+                  ) : null}
+                  <span className="min-w-0 truncate">{senderContact.email && senderContact.name ? `${senderContact.email} · ` : ""}an {selectedEmail.recipients || "mich"}</span>
                 </div>
               </div>
-              <time className="shrink-0 pt-1 text-[13px] font-medium tabular-nums text-label-2">
-                {new Date(selectedEmail.receivedAt).toLocaleString("de-DE", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </time>
-            </div>
-            {selectedEmail.tags.length > 0 ? (
-              <div className="mt-4 flex flex-wrap gap-2">
-                {selectedEmail.tags.map((tag) => (
-                  <span key={tag.id} className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-1 text-[12px] font-medium text-label-2">
+              <div className="flex shrink-0 items-center gap-2.5">
+                {selectedEmail.tags.slice(0, 3).map((tag) => (
+                  <span key={tag.id} className="hidden items-center gap-1.5 rounded-full bg-card px-2.5 py-1 text-[12px] font-medium text-label-2 shadow-card xl:inline-flex">
                     <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tag.color }} />
                     {tag.name}
                   </span>
                 ))}
+                {attachmentCount > 0 ? (
+                  <a href="#mail-attachments" className="inline-flex items-center gap-1.5 rounded-full bg-card px-2.5 py-1 text-[12px] font-semibold text-label-2 shadow-card hover:text-ink">
+                    <Paperclip size={13} /> {attachmentCount === 1 ? "1 Anhang" : `${attachmentCount} Anhänge`}
+                  </a>
+                ) : null}
+                <time className="whitespace-nowrap text-[13px] font-medium tabular-nums text-label-2" title={new Date(selectedEmail.receivedAt).toLocaleString("de-DE", { dateStyle: "full", timeStyle: "short" })}>
+                  {new Date(selectedEmail.receivedAt).toLocaleString("de-DE", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                </time>
+              </div>
+            </div>
+            {snoozedUntil ? (
+              <div className="mt-3 flex items-center gap-3 rounded-[10px] bg-card px-3.5 py-2 text-[13px] font-medium text-label-2 shadow-card">
+                <AlarmClock size={15} className="shrink-0" />
+                <span className="min-w-0 flex-1">Erinnerung am {snoozedUntil.toLocaleString("de-DE", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}</span>
+                <button className="pressable rounded-[8px] px-2.5 py-1 font-semibold text-ink hover:bg-surface" onClick={() => { void unsnoozeEmail(selectedEmail.id); closeEmail(); }}>Jetzt zurückholen</button>
               </div>
             ) : null}
-          </header>
-
-          {selectedEmail.spam ? (
-            <SpamBar
-              key={`spam-${selectedEmail.id}`}
-              reasons={selectedEmail.spam.reasons}
-              onNotSpam={() => void markNotSpam(selectedEmail)}
-              onBlock={() => setConfirmBlock(true)}
-            />
-          ) : null}
-          <UnsubscribeBar key={`unsubscribe-${selectedEmail.id}`} email={selectedEmail} senderName={senderContact.name || senderContact.email} onUnsubscribe={unsubscribeEmail} onBlock={blockSender} />
-          <section className="max-w-full text-[15px] leading-7 text-ink">
+            {selectedEmail.spam ? (
+              <SpamBar
+                key={`spam-${selectedEmail.id}`}
+                reasons={selectedEmail.spam.reasons}
+                onNotSpam={() => void markNotSpam(selectedEmail)}
+                onBlock={() => setConfirmBlock(true)}
+              />
+            ) : null}
+            <UnsubscribeBar key={`unsubscribe-${selectedEmail.id}`} email={selectedEmail} senderName={senderContact.name || senderContact.email} onUnsubscribe={unsubscribeEmail} onBlock={blockSender} />
             {selectedEmail.bodyHtml && selectedEmail.bodyHtml.length > MAX_HTML_LENGTH ? (
               <Notice>Sehr große HTML-Mail wird aus Performance-Gründen als Text angezeigt.</Notice>
             ) : null}
             {htmlView?.blockedRemoteImages ? (
-              <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[10px] bg-surface px-4 py-3 text-[13px] font-medium text-label-2">
+              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-[10px] bg-card px-3.5 py-1.5 text-[13px] font-medium text-label-2 shadow-card">
                 <span className="min-w-0 flex-1">
                   {htmlView.blockedRemoteImages === 1 ? "1 externes Bild wurde" : `${htmlView.blockedRemoteImages} externe Bilder wurden`} zum Schutz vor Tracking blockiert.
                 </span>
-                <button className="pressable rounded-[8px] bg-ink px-3.5 py-1.5 text-[13px] font-bold text-canvas hover:opacity-90" onClick={() => setImagesAllowedFor(selectedEmail.id)}>
+                <button className="pressable rounded-[8px] bg-ink px-3 py-1 text-[13px] font-bold text-canvas hover:opacity-90" onClick={() => setImagesAllowedFor(selectedEmail.id)}>
                   Bilder laden
                 </button>
-                <button className="pressable rounded-[8px] px-3 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2" onClick={() => void updateSettings({ ...settings, externalImages: "always" })}>
+                <button className="pressable rounded-[8px] px-2.5 py-1 text-[13px] font-semibold text-ink hover:bg-surface" onClick={() => void updateSettings({ ...settings, externalImages: "always" })}>
                   Immer laden
                 </button>
               </div>
             ) : null}
-            {htmlView?.document ? (
+          </header>
+
+          <section className="mx-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-[14px] bg-white shadow-card lg:mx-5">
+            {hasHtmlBody ? (
               <iframe
-                className="h-[max(420px,calc(100vh-330px))] w-full rounded-[10px] border border-line bg-white"
+                className="h-full min-h-0 w-full flex-1 bg-white"
                 sandbox="allow-popups allow-popups-to-escape-sandbox"
-                srcDoc={htmlView.document}
+                srcDoc={htmlView?.document}
                 title={`E-Mail: ${selectedEmail.subject || "Ohne Betreff"}`}
                 onLoad={(event) => {
                   const doc = event.currentTarget.contentDocument;
@@ -223,50 +233,48 @@ export function MailReader() {
                 }}
               />
             ) : (
-              <pre className="max-w-[760px] whitespace-pre-wrap font-sans text-[16px] leading-[26px] text-ink">{bodyFallback}</pre>
+              <div className="mail-scroll min-h-0 flex-1 overflow-y-auto bg-card px-7 py-6">
+                <pre className="mx-auto max-w-[760px] whitespace-pre-wrap font-sans text-[16px] leading-[26px] text-ink">{bodyFallback}</pre>
+              </div>
             )}
           </section>
 
-          {selectedEmail.attachments.length > 0 ? (
-            <section className="mt-8 border-t border-line pt-5">
-              <div className="mb-3 text-[11px] font-bold uppercase tracking-[0.06em] text-label-3">{selectedEmail.attachments.length === 1 ? "1 Anhang" : `${selectedEmail.attachments.length} Anhänge`}</div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {selectedEmail.attachments.map((attachment) => (
-                  <button
-                    key={attachment.id}
-                    className="tr-card tr-card-hover flex h-[60px] items-center gap-3 rounded-[10px] px-3 text-left"
-                    onClick={() => void downloadAttachment(attachment.id, attachment.fileName)}
-                  >
-                    <span className="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-[8px] bg-canvas text-label-2">
-                      <span className="text-[10px] font-extrabold uppercase tracking-wide text-ink/70">{fileExtension(attachment.fileName) || <Paperclip size={15} />}</span>
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-semibold">{attachment.fileName}</span>
-                      <span className="block text-[12px] text-label-2">{formatBytes(attachment.size)}</span>
-                    </span>
-                    <Download size={16} className="text-label-2" />
-                  </button>
-                ))}
-              </div>
+          {attachmentCount > 0 ? (
+            <section id="mail-attachments" className="scrollbar-hidden flex shrink-0 gap-2 overflow-x-auto px-4 pt-3 lg:px-5" aria-label="Anhänge">
+              {selectedEmail.attachments.map((attachment) => (
+                <button
+                  key={attachment.id}
+                  className="pressable flex h-11 max-w-[280px] shrink-0 items-center gap-2.5 rounded-[10px] bg-card pl-1.5 pr-3 text-left shadow-card hover:shadow-lift"
+                  onClick={() => void downloadAttachment(attachment.id, attachment.fileName)}
+                  title={`${attachment.fileName} speichern`}
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] bg-ink/[0.06] text-[9px] font-extrabold uppercase tracking-wide text-ink/70">
+                    {fileExtension(attachment.fileName) || <Paperclip size={14} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold leading-4">{attachment.fileName}</span>
+                    <span className="block text-[11px] leading-4 text-label-2">{formatBytes(attachment.size)}</span>
+                  </span>
+                  <Download size={14} className="shrink-0 text-label-2" />
+                </button>
+              ))}
             </section>
           ) : null}
 
-{selectedEmail.spam ? null : (
-          <QuickReply
-            key={`reply-${selectedEmail.id}`}
-            recipient={senderContact.name || senderContact.email || selectedEmail.sender}
-            onSend={(text) => quickReply(text)}
-            onExpand={(text) => {
-              replyToSelected();
-              const composer = useMailStore.getState().composer;
-              if (composer && text.trim()) openComposer({ ...composer, body: `${text.trim()}${composer.body ?? ""}` });
-            }}
-          />
-          )}
-          <footer className="mt-3 flex flex-wrap gap-2">
-            <ActionButton icon={<ReplyAll size={15} />} label="Allen antworten" onClick={replyAllToSelected} />
-            <ActionButton icon={<Forward size={15} />} label="Weiterleiten" onClick={forwardSelected} />
-          </footer>
+          <div className="shrink-0 px-4 pb-4 pt-3 lg:px-5">
+            {selectedEmail.spam ? null : (
+              <QuickReply
+                key={`reply-${selectedEmail.id}`}
+                recipient={senderContact.name || senderContact.email || selectedEmail.sender}
+                onSend={(text) => quickReply(text)}
+                onExpand={(text) => {
+                  replyToSelected();
+                  const composer = useMailStore.getState().composer;
+                  if (composer && text.trim()) openComposer({ ...composer, body: `${text.trim()}${composer.body ?? ""}` });
+                }}
+              />
+            )}
+          </div>
         </article>
       </aside>
       {confirmBlock ? (
@@ -288,8 +296,63 @@ export function MailReader() {
   );
 }
 
+type MoreItem = { label: string; icon: ReactNode; hint?: string; danger?: boolean; onSelect: () => void };
+
+/** „…“-Menü für seltene Aktionen, damit die Leiste ruhig bleibt. */
+function MoreMenu({ items }: { items: MoreItem[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: PointerEvent) {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopImmediatePropagation();
+        setOpen(false);
+      }
+    }
+    window.addEventListener("pointerdown", onPointer, true);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointer, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" className="reader-icon-button" title="Weitere Aktionen" aria-label="Weitere Aktionen" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <MoreHorizontal size={18} />
+      </button>
+      {open ? (
+        <div role="menu" className="menu-enter absolute right-0 top-full z-[80] mt-2 w-[248px] whitespace-nowrap rounded-[12px] border border-line bg-canvas p-1.5 shadow-float">
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={cn("pressable flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[14px] font-medium transition-colors", item.danger ? "text-danger hover:bg-danger/10" : "hover:bg-surface")}
+              onClick={() => {
+                setOpen(false);
+                item.onSelect();
+              }}
+            >
+              {item.icon}
+              <span className="min-w-0 flex-1">{item.label}</span>
+              {item.hint ? <span className="text-[12px] text-label-3">{item.hint}</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function Notice({ children }: { children: ReactNode }) {
-  return <div className="mb-5 rounded-[10px] bg-surface px-4 py-3 text-[13px] font-medium text-label-2">{children}</div>;
+  return <div className="mt-3 rounded-[10px] bg-card px-3.5 py-2 text-[13px] font-medium text-label-2 shadow-card">{children}</div>;
 }
 
 /** Hinweis wie bei Gmail/Apple Mail: „Newsletter abbestellen“, wenn der Absender eine Abmeldung anbietet. */
@@ -318,7 +381,7 @@ function UnsubscribeBar({ email, senderName, onUnsubscribe, onBlock }: {
 
   return (
     <>
-      <div className="mb-6 flex items-center gap-3 rounded-[10px] bg-surface px-4 py-2.5 text-[13px] font-medium text-label-2">
+      <div className="mt-3 flex items-center gap-3 rounded-[10px] bg-card px-3.5 py-1.5 text-[13px] font-medium text-label-2 shadow-card">
         <MailX size={15} className="shrink-0" />
         <span className="min-w-0 flex-1">
           {done
@@ -326,7 +389,7 @@ function UnsubscribeBar({ email, senderName, onUnsubscribe, onBlock }: {
             : `Diese Mail ist Teil eines Newsletters${info.host ? ` von ${info.host}` : ""}.`}
         </span>
         {done ? null : (
-          <button disabled={busy} className="pressable shrink-0 rounded-[8px] bg-ink px-3 py-1.5 text-[13px] font-bold text-canvas hover:opacity-90 disabled:opacity-50" onClick={() => setConfirming(true)}>
+          <button disabled={busy} className="pressable shrink-0 rounded-[8px] bg-ink px-3 py-1 text-[13px] font-bold text-canvas hover:opacity-90 disabled:opacity-50" onClick={() => setConfirming(true)}>
             {busy ? "Melde ab …" : "Abmelden"}
           </button>
         )}
@@ -375,7 +438,7 @@ function QuickReply({ recipient, onSend, onExpand }: { recipient: string; onSend
   }
 
   return (
-    <section className={cn("mt-8 rounded-[12px] border bg-canvas transition-[border-color,box-shadow]", expanded ? "border-ink/20 shadow-soft" : "border-line")}>
+    <section className={cn("rounded-[14px] bg-card transition-shadow", expanded ? "shadow-lift ring-1 ring-ink/10" : "shadow-card")}>
       <textarea
         ref={ref}
         value={text}
@@ -390,9 +453,9 @@ function QuickReply({ recipient, onSend, onExpand }: { recipient: string; onSend
             event.currentTarget.blur();
           }
         }}
-        rows={expanded ? 4 : 1}
+        rows={expanded ? 3 : 1}
         placeholder={`Antwort an ${recipient} …`}
-        className="block w-full resize-none bg-transparent px-4 py-3 text-[15px] leading-6 text-ink outline-none focus-visible:outline-none placeholder:text-label-3"
+        className="block w-full resize-none bg-transparent px-4 py-2.5 text-[14px] leading-6 text-ink outline-none focus-visible:outline-none placeholder:text-label-3"
       />
       {expanded ? (
         <div className="flex items-center justify-between gap-3 px-3 pb-3">
@@ -416,15 +479,6 @@ function fileExtension(name: string) {
   return ext.length > 0 && ext.length <= 4 ? ext : "";
 }
 
-function ActionButton({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
-  return (
-    <button className="pressable inline-flex h-9 items-center gap-2 rounded-[10px] bg-surface px-3.5 text-[13px] font-semibold transition hover:bg-surface-2" onClick={onClick}>
-      {icon}
-      {label}
-    </button>
-  );
-}
-
 async function downloadAttachment(attachmentId: number, fileName: string) {
   const destinationPath = await desktopDialog.save({ defaultPath: fileName });
   if (!destinationPath) return;
@@ -442,7 +496,7 @@ function senderDomain(sender: string) {
 
 function SpamBar({ reasons, onNotSpam, onBlock }: { reasons: string[]; onNotSpam: () => void; onBlock: () => void }) {
   return (
-    <div className="view-enter mb-5 flex items-start gap-3 rounded-[12px] border border-danger/25 bg-danger/[0.06] px-4 py-3">
+    <div className="view-enter mt-3 flex items-start gap-3 rounded-[12px] border border-danger/25 bg-danger/[0.06] px-4 py-2.5">
       <span className="pop-in mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-danger/10 text-danger"><ShieldAlert size={17} /></span>
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-semibold text-ink">Vom Spam-Schutz aussortiert</div>

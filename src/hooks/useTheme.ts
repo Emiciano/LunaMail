@@ -69,11 +69,13 @@ export function useTheme(theme: ThemeMode, accentColor: AccentColor, fontSize = 
     applyThemeClasses(theme);
     // „Standard“ (white) folgt dem Design: Schwarz im hellen, Weiß im dunklen Design.
     if (accentColor === "white") {
-      for (const name of ["--accent", "--accent-soft", "--accent-contrast"]) root.style.removeProperty(name);
+      for (const name of ["--accent", "--accent-soft", "--accent-contrast", "--unread"]) root.style.removeProperty(name);
     } else {
       root.style.setProperty("--accent", accentValues[accentColor]);
       root.style.setProperty("--accent-soft", accentSoftValues[accentColor]);
       root.style.setProperty("--accent-contrast", "255 255 255");
+      // Ungelesen folgt der gewählten Akzentfarbe; beim schwarz-weißen Standard bleibt es Petrol.
+      root.style.setProperty("--unread", accentValues[accentColor]);
     }
     root.style.setProperty("--app-font-size", `${Math.min(22, Math.max(12, fontSize))}px`);
     if (isDesktop) {
