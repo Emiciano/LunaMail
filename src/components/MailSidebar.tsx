@@ -6,6 +6,7 @@ import { useMailStore } from "../stores/mailStore";
 import type { Account, Folder as MailFolder } from "../types";
 import { UpdateBanner } from "./UpdateBanner";
 import { appIconSrc } from "../lib/appIcons";
+import { accountColor } from "../lib/accountColors";
 
 const folderIcons: Record<MailFolder["role"], typeof Inbox> = {
   inbox: Inbox,
@@ -112,7 +113,7 @@ export function MailSidebar() {
                   onClick={() => toggleAccount(account)}
                 >
                   <ChevronRight size={14} className={`shrink-0 text-label-3 transition-transform ${accountOpen ? "rotate-90" : ""}`} />
-                  <AccountAvatar account={account} color={accountAppearance?.[String(account.id)]?.color} />
+                  <AccountAvatar account={account} color={accountColor(accounts.indexOf(account), accountAppearance?.[String(account.id)]?.color)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[14px] font-semibold">{account.displayName || account.email}</span>
                     {account.displayName && account.displayName.trim().toLowerCase() !== account.email.trim().toLowerCase()
