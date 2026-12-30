@@ -39,6 +39,15 @@
   --accent-soft: 243 243 243;
   --accent-contrast: 255 255 255;
   --app-font-size: 16px;
+  /* Tiefe (Dashboard-Entwurf A, Dez. 2026): getönte Fläche, schwebende Karten, Schatten in drei Stufen. */
+  --sheet: 246 246 248;
+  --card: 255 255 255;
+  --shadow-1: 0 1px 2px rgb(18 18 24 / 0.05), 0 4px 14px rgb(18 18 24 / 0.06), inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --shadow-2: 0 2px 4px rgb(18 18 24 / 0.06), 0 16px 40px rgb(18 18 24 / 0.12);
+  --shadow-3: 0 4px 8px rgb(18 18 24 / 0.08), 0 28px 64px rgb(18 18 24 / 0.18);
+  --shadow-sheet: 0 0 0 1px rgb(0 0 0 / 0.04), 0 12px 48px rgb(18 18 24 / 0.08);
+  --hero-bg: radial-gradient(140% 130% at 0% 0%, #34343a 0%, #121215 58%);
+  --hero-ink: 255 255 255;
 }
 
 :root.theme-dark {
@@ -56,6 +65,14 @@
   --accent: 255 255 255;
   --accent-soft: 22 22 22;
   --accent-contrast: 0 0 0;
+  --sheet: 19 19 21;
+  --card: 28 28 31;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5), 0 6px 18px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / 0.5), 0 18px 44px rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --shadow-3: 0 4px 10px rgb(0 0 0 / 0.55), 0 30px 70px rgb(0 0 0 / 0.6);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 0.05), 0 20px 60px rgb(0 0 0 / 0.6);
+  --hero-bg: radial-gradient(140% 130% at 0% 0%, #ffffff 0%, #e2e2e7 62%);
+  --hero-ink: 11 11 13;
 }
 
 :root.theme-silver {
@@ -73,6 +90,14 @@
   --accent: 231 232 235;
   --accent-soft: 62 63 67;
   --accent-contrast: 18 18 20;
+  --sheet: 50 51 55;
+  --card: 64 65 70;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 18px rgb(0 0 0 / 0.22), inset 0 1px 0 rgb(255 255 255 / 0.07);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / 0.3), 0 18px 44px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --shadow-3: 0 4px 10px rgb(0 0 0 / 0.35), 0 30px 70px rgb(0 0 0 / 0.4);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 0.05), 0 20px 60px rgb(0 0 0 / 0.35);
+  --hero-bg: radial-gradient(140% 130% at 0% 0%, #f6f6f8 0%, #d9dade 62%);
+  --hero-ink: 18 18 20;
 }
 
 html,
@@ -883,4 +908,31 @@ kbd,
   width: 100%;
   height: 100%;
   border-radius: 9px;
+}
+
+/* Dunkle (bzw. im Dunkel-Design helle) Hauptkarte des Dashboards. */
+.hero-card {
+  background: var(--hero-bg);
+  color: rgb(var(--hero-ink));
+  box-shadow: var(--shadow-3);
+}
+
+/* Fensterknöpfe in Windows-11-Größe. */
+.window-button {
+  display: inline-flex;
+  height: 36px;
+  width: 46px;
+  align-items: center;
+  justify-content: center;
+  color: rgb(var(--ink));
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.window-button:hover {
+  background: rgb(var(--ink) / 0.07);
+}
+
+.window-button-close:hover {
+  background: #c42b1c;
+  color: #fff;
 }

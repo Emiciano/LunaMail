@@ -43,6 +43,13 @@ export default function App() {
   })));
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Die Suchleiste im Dashboard öffnet die Befehlspalette über dieses Ereignis.
+  useEffect(() => {
+    const open = () => setPaletteOpen(true);
+    window.addEventListener("lunamail:open-palette", open);
+    return () => window.removeEventListener("lunamail:open-palette", open);
+  }, []);
   const [quickLookOpen, setQuickLookOpen] = useState(false);
   const [pageHidden, setPageHidden] = useState(document.hidden);
   const [bootReady, setBootReady] = useState(false);
