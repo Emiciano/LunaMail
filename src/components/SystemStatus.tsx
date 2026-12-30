@@ -27,7 +27,8 @@ export function SystemStatus() {
     failingAccounts > 0 ? `${failingAccounts} ${failingAccounts === 1 ? "Konto" : "Konten"} mit Sync-Fehler` : undefined,
     queue.failed > 0 ? `${queue.failed} fehlgeschlagene Aufträge` : undefined,
     integrityIssues > 0 ? `${integrityIssues} Integritätsprobleme` : undefined,
-    keyringMissing ? "Schlüsselbund nicht verfügbar" : undefined
+    keyringMissing ? "Schlüsselbund nicht verfügbar" : undefined,
+    ...(healthStatus?.storageWarnings ?? [])
   ].filter((problem): problem is string => Boolean(problem));
   const healthy = problems.length === 0;
   const summary = healthy

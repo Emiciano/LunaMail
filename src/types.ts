@@ -307,6 +307,8 @@ export type HealthStatus = {
   totalMails: number;
   totalAttachments: number;
   keyringAvailable: boolean;
+  /** Warnungen beim Laden der lokalen Datenbank, z. B. nach einer beschädigten Datei. */
+  storageWarnings?: string[];
   integrity: IntegrityDiagnostics;
 };
 

@@ -19,6 +19,15 @@ let backend;
 let senderLogos;
 let updater;
 
+// Nur eine LunaMail darf laufen. Mehrere Prozesse schreiben sonst gleichzeitig in dieselbe
+// lunamail.json und zerstören sie. Ein weiterer Start holt nur das vorhandene Fenster nach vorne.
+const isPrimaryInstance = app.requestSingleInstanceLock();
+if (!isPrimaryInstance) {
+  app.quit();
+} else {
+  app.on("second-instance", () => showWindow());
+}
+
 function emit(event, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(event, payload);
@@ -99,9 +108,9 @@ function createTray() {
 }
 
 function showWindow() {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
-  mainWindow.restore();
   mainWindow.focus();
 }
 
@@ -214,6 +223,7 @@ function registerIpc() {
 }
 
 app.whenReady().then(async () => {
+  if (!isPrimaryInstance) return;
   app.setAppUserModelId("com.lunamail.app");
   backend = new LunaBackend({
     dataDir: app.getPath("userData"),
