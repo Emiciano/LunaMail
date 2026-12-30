@@ -216,6 +216,11 @@ export class LunaBackend {
     this.lastAutoSync = 0;
     this.autoSyncTimer = undefined;
     this.smtpTransports = new Map();
+    this.persistChain = Promise.resolve();
+    this.loadErrors = [];
+    this.recoveredFromBackup = false;
+    this.fileKnownGood = false;
+    this.dataKeyPromise = undefined;
   }
 
   get settings() {
@@ -225,11 +230,13 @@ export class LunaBackend {
   async init() {
     await fs.mkdir(this.dataDir, { recursive: true });
     let stateNeedsEncryption = false;
-    try {
-      stateNeedsEncryption = !(await this.localFileIsEncrypted(this.file));
-      this.state = { ...emptyState(), ...await this.readLocalJsonFile(this.file) };
+    const loaded = await this.loadStateFile();
+    if (loaded) {
+      stateNeedsEncryption = loaded.needsEncryption;
+      this.state = { ...emptyState(), ...loaded.state };
       this.state.settings = sanitizeSettings(this.state.settings);
-    } catch {}
+    }
+    await this.reserveCachedFileIds();
     const attachmentsMigrated = await this.migrateAttachmentsToDisk();
     const bodiesMigrated = await this.migrateBodiesToDisk();
     const cacheEncrypted = await this.migrateLocalCacheEncryption();
@@ -247,32 +254,120 @@ export class LunaBackend {
     this.autoSyncTimer.unref();
   }
 
-  async persist() {
-    const temp = `${this.file}.tmp`;
-    await this.writeLocalJsonFile(temp, this.state);
-    await fs.rename(temp, this.file);
+  /**
+   * Speichert den Zustand. Aufrufe laufen streng nacheinander, damit sich zwei Speichervorgänge
+   * nie dieselbe Zwischendatei teilen (das hat lunamail.json zerstört). Vor dem Ersetzen bleibt
+   * der letzte gute Stand als lunamail.json.bak liegen.
+   */
+  persist() {
+    const run = this.persistChain.catch(() => undefined).then(() => this.persistNow());
+    this.persistChain = run;
+    return run;
+  }
+
+  async persistNow() {
+    const temp = `${this.file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    try {
+      await this.writeLocalJsonFile(temp, this.state);
+      // Nur prüfen und schreiben, was sich wieder lesen lässt.
+      await this.readLocalJsonFile(temp);
+      if (this.fileKnownGood || await this.stateFileReadable(this.file)) await fs.copyFile(this.file, `${this.file}.bak`);
+      await fs.rename(temp, this.file);
+      this.fileKnownGood = true;
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async stateFileReadable(filePath) {
+    try {
+      await this.readLocalJsonFile(filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Liest lunamail.json, bei Fehlern die Sicherung lunamail.json.bak. Eine unlesbare Datei
+   * wird nie überschrieben, sondern zur Rettung beiseitegelegt.
+   */
+  async loadStateFile() {
+    for (const candidate of [this.file, `${this.file}.bak`]) {
+      let exists = true;
+      try { await fs.access(candidate); } catch { exists = false; }
+      if (!exists) continue;
+      try {
+        const needsEncryption = !(await this.localFileIsEncrypted(candidate));
+        const state = await this.readLocalJsonFile(candidate);
+        if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("Ungültiger Inhalt.");
+        if (candidate !== this.file) this.recoveredFromBackup = true;
+        else this.fileKnownGood = true;
+        return { state, needsEncryption: needsEncryption || candidate !== this.file };
+      } catch (error) {
+        this.loadErrors.push(`${path.basename(candidate)}: ${error?.message || error}`);
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        await fs.copyFile(candidate, `${candidate}.defekt-${stamp}`).catch(() => undefined);
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Nach einem Datenverlust zählen die IDs neu. Damit neue Mails keine vorhandenen
+   * Inhalts- und Anhangsdateien überschreiben, starten die Zähler hinter den größten Dateinummern.
+   */
+  async reserveCachedFileIds() {
+    for (const [dir, counter, ext] of [["bodies", "email", ".json"], ["attachments", "attachment", ".bin"]]) {
+      const names = await fs.readdir(path.join(this.dataDir, dir)).catch(() => []);
+      let max = 0;
+      for (const name of names) {
+        if (!name.endsWith(ext)) continue;
+        const id = Number(name.slice(0, -ext.length));
+        if (Number.isInteger(id) && id > max) max = id;
+      }
+      if ((this.state.counters[counter] || 0) < max) this.state.counters[counter] = max;
+    }
   }
 
   async localDataKey() {
     if (this.dataKey) return this.dataKey;
+    // Ein gemeinsamer Ladevorgang, damit parallele Aufrufe nie zwei Schlüssel anlegen.
+    this.dataKeyPromise ??= this.loadLocalDataKey().finally(() => { this.dataKeyPromise = undefined; });
+    return this.dataKeyPromise;
+  }
+
+  async loadLocalDataKey() {
+    if (this.dataKey) return this.dataKey;
     if (!safeStorage.isEncryptionAvailable() && !this.settings.allowLocalSecretFallback) {
       throw new Error("Lokale Datenverschlüsselung ist nicht verfügbar. LunaMail speichert Kundendaten nicht unverschlüsselt.");
     }
+    let keyText;
     try {
-      const wrapped = JSON.parse(await fs.readFile(this.keyFile, "utf8"));
-      if (wrapped?.format === LOCAL_ENCRYPTED_FORMAT && wrapped.key) {
+      keyText = await fs.readFile(this.keyFile, "utf8");
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw new Error(`Datenschlüssel nicht lesbar: ${error?.message || error}`);
+    }
+    if (keyText !== undefined) {
+      // Ein vorhandener Schlüssel wird nie still ersetzt: sonst wären alle lokalen Daten verloren.
+      try {
+        const wrapped = JSON.parse(keyText);
+        if (wrapped?.format !== LOCAL_ENCRYPTED_FORMAT || !wrapped.key) throw new Error("Unbekanntes Format.");
         this.dataKey = safeStorage.isEncryptionAvailable()
           ? Buffer.from(safeStorage.decryptString(Buffer.from(wrapped.key, "base64")), "base64")
           : Buffer.from(wrapped.key, "base64");
         return this.dataKey;
+      } catch (error) {
+        throw new Error(`Datenschlüssel lässt sich nicht entschlüsseln (${error?.message || error}). LunaMail legt keinen neuen an, damit deine Daten erhalten bleiben.`);
       }
-    } catch {}
+    }
 
     this.dataKey = randomBytes(32);
     const wrappedKey = safeStorage.isEncryptionAvailable()
       ? safeStorage.encryptString(this.dataKey.toString("base64")).toString("base64")
       : this.dataKey.toString("base64");
-    await fs.writeFile(this.keyFile, JSON.stringify({ format: LOCAL_ENCRYPTED_FORMAT, key: wrappedKey }, null, 2), "utf8");
+    await fs.writeFile(this.keyFile, JSON.stringify({ format: LOCAL_ENCRYPTED_FORMAT, key: wrappedKey }, null, 2), { encoding: "utf8", flag: "wx" });
     return this.dataKey;
   }
 
@@ -1968,6 +2063,12 @@ export class LunaBackend {
   set_polling_active() {}
   process_sync_queue() { return 0; }
   search_emails({ query }) { return this.get_emails({ query }); }
+  storageWarnings() {
+    const warnings = [];
+    if (this.recoveredFromBackup) warnings.push("lunamail.json war beschädigt. LunaMail hat die letzte Sicherung (lunamail.json.bak) geladen.");
+    else if (this.loadErrors.length) warnings.push("Die lokale Datenbank ließ sich nicht lesen. Eine Kopie liegt als „…defekt-…“ im Datenordner.");
+    return warnings;
+  }
   async get_database_size() { try { return (await fs.stat(this.file)).size; } catch { return 0; } }
   run_integrity_check() { return { duplicateMessageIds: 0, orphanAttachments: 0, accountFolderMismatches: 0 }; }
   async get_health_status() {
@@ -1994,6 +2095,7 @@ export class LunaBackend {
       totalMails: this.state.emails.length,
       totalAttachments: this.state.attachments.length,
       keyringAvailable: safeStorage.isEncryptionAvailable(),
+      storageWarnings: this.storageWarnings(),
       integrity: this.run_integrity_check()
     };
   }
